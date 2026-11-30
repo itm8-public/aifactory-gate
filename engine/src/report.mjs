@@ -9,6 +9,7 @@ import { MODEL_RULES } from './models/prompts.mjs';
 export const COMMENT_MARKER = '<!-- aifactory-gate -->';
 export const DOCS = 'https://github.com/itm8-public/aifactory-gate/blob/main/docs/gate-verdicts-explained.md';
 export const BYPASS_DOC = `${DOCS}#emergency-bypass`;
+export const AI_REVIEW_DOC = 'https://github.com/itm8-public/aifactory-gate/blob/main/docs/ai-review-onboarding.md#when-the-summary-says-the-ai-review-needs-a-person';
 const MAX_LISTED = 20;
 const MAX_LISTED_COMMENT = 8;
 
@@ -17,18 +18,20 @@ const MAX_LISTED_COMMENT = 8;
  *   finding  the contributor fixes it and pushes again;
  *   review   a person approves (or asks for a fix); the contributor can often avoid it;
  *   setup    the gate's configuration for this repository (itm8 or the customer admin);
+ *   addon    the AI review did not complete: it runs in the customer's own Azure, through the AI
+ *            review add-on, so the customer admin checks the add-on there (not an itm8 problem);
  *   outage   the gate itself did not work: an itm8 problem, not the change;
  *   rerun    a check did not finish: run it again.
  */
 const KINDS = {
   'tool-not-run': { kind: 'outage' },
-  'ai-not-completed': { kind: 'outage' },
   'changes-unreadable': { kind: 'outage' },
   'check-not-run': {
     kind: 'rerun',
     fix: () => 'Run the gate again (push to the branch, or re-run the job). If the tests hang or take longer than 30 minutes, make them finish.',
   },
   'ai-values-missing': { kind: 'setup' },
+  'ai-not-completed': { kind: 'addon' },
   'tests-not-configured': {
     kind: 'review',
     fix: () => 'Add tests for the app. itm8 sets the test command in `.github/workflows/aifactory-gate.yml` (a CI file): ask itm8 to switch it on.',
@@ -114,6 +117,7 @@ function lead(record, groups) {
   const first = primary.find((r) => kindOf(r) !== 'outage') ?? primary[0];
   const next = {
     setup: 'Nothing in your change causes this: itm8 or the customer admin must fix the gate setup of this repository.',
+    addon: 'Nothing in your change causes this: the AI review runs in your own Azure. Check the AI review add-on there, then run the job again.',
     rerun: 'Run the gate again: push to the branch, or re-run the job.',
   }[kindOf(first)];
   const then = next ?? (enforced ? `${capital(reviewer(record).name)} must approve this change before it can be merged.` : '');
@@ -125,7 +129,7 @@ function more(primary) {
 }
 
 function group(reasons) {
-  const groups = { finding: [], review: [], setup: [], outage: [], rerun: [] };
+  const groups = { finding: [], review: [], setup: [], addon: [], outage: [], rerun: [] };
   for (const r of reasons) groups[kindOf(r)].push(r);
   return groups;
 }
@@ -146,6 +150,11 @@ function whoActs(record, groups) {
   }
   if (groups.setup.length) {
     lines.push(`- **itm8 or the customer admin:** ${groups.setup.map((x) => escape(x.text)).join('; ')}. Nothing in your change causes this.`);
+  }
+  if (groups.addon.length) {
+    lines.push(
+      `- **The customer admin:** ${groups.addon.map((x) => escape(x.text)).join('; ')}. Nothing in your change causes this. The AI review runs in your own Azure: check the AI review add-on there ([causes and fixes](${AI_REVIEW_DOC})), then run the job again. If the change cannot wait, the customer admin can use the [emergency bypass](${BYPASS_DOC}).`,
+    );
   }
   if (groups.outage.length) {
     lines.push(
