@@ -1,0 +1,67 @@
+# Weekly: is a newer scanner release (gitleaks, opengrep, osv-scanner) or a newer base image digest at
+# least 14 days old? Dependabot cannot see pins.json (see .github/dependabot.yml), so this does.
+# When something is due, or the check could not run, one open issue says what and is updated each week.
+# Nothing is re-pinned automatically: a person reads the release notes and the diff, re-pins in a pull
+# request and releases through @v0-next and the canary. Needs no secret: upstream releases are public.
+name: Pins drift
+
+on:
+  schedule:
+    - cron: '37 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write # the one drift issue; nothing else is written
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+      - name: Check upstreams
+        id: drift
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set +e
+          report=drift-report.md
+          {
+            echo "Weekly pins check, $(date -u +%F) ([run]($RUN_URL))."
+            echo
+            echo 'A pinned version must be at least 14 days old. Read the release notes and the diff (rule syntax,'
+            echo 'exit codes, the output the engine parses) before re-pinning in pins.json.'
+            echo
+            echo '```'
+          } > "$report"
+          node scripts/pins-drift.mjs >> "$report" 2>&1
+          rc=$?
+          echo '```' >> "$report"
+          cat "$report"
+          # 0 current, 3 something to re-pin; anything else is a broken check.
+          if [ "$rc" -eq 0 ]; then status=0; elif [ "$rc" -eq 3 ]; then status=3; else status=1; fi
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+      - name: Open or update the drift issue
+        if: ${{ steps.drift.outputs.status != '0' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title='Pins drift: a scanner or the base image is due for a re-pin'
+          num=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
+          if [ -n "$num" ]; then
+            gh issue comment "$num" --repo "$GITHUB_REPOSITORY" --body-file drift-report.md
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file drift-report.md
+          fi
+      - name: Fail on a broken check
+        if: ${{ steps.drift.outputs.status == '1' }}
+        run: exit 1
