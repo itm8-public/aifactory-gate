@@ -62,7 +62,7 @@ on:
 # every caller that does not.
 env:
   # The release workflow replaces this with the digest of the image built from the same commit.
-  GATE_IMAGE: ghcr.io/itm8-public/aifactory-review:0.1.0
+  GATE_IMAGE: ghcr.io/itm8-public/aifactory-review@sha256:d0c6db00e4433f73970169c769ff675b5a3b77114d1aea12de39306ae2833e46
 
 jobs:
   # A push whose change a pull request's gate run already judged (the same tree on the same base
