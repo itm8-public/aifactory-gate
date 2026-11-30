@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { runContext } from '../engine/bin/aifactory-review.mjs';
 import { aiValuesMissing, decide } from '../engine/src/policy.mjs';
-import { BYPASS_DOC, COMMENT_MARKER, outageText, summary } from '../engine/src/report.mjs';
+import { AI_REVIEW_DOC, BYPASS_DOC, COMMENT_MARKER, outageText, summary } from '../engine/src/report.mjs';
 
 const policy = JSON.parse(readFileSync(new URL('../policy/policy.v1.json', import.meta.url), 'utf8'));
 const ran = { gitleaks: { ran: true }, opengrep: { ran: true }, 'osv-scanner': { ran: true } };
@@ -76,8 +76,6 @@ test('a gate outage says so, points to the emergency bypass and asks nothing of 
   assert.match(who, /- \*\*itm8:\*\* the gate itself did not work .*Nothing in your change causes this\. Run the job again; if it keeps failing, tell itm8\./);
   assert.ok(who.includes(`[emergency bypass](${BYPASS_DOC})`));
   assert.ok(!md.includes('### Fix it'), 'nothing to fix in the code');
-  const ai = summary(recordOf({ aiReview: { requested: true, error: 'review-find: HTTP 503' } }));
-  assert.match(ai, /The gate could not finish: The AI review did not complete \(review-find: HTTP 503\)/);
   const none = outageText('https://github.com/o/r/actions/runs/1');
   assert.match(none, /\*\*The gate could not finish: it produced no verdict\.\*\* This is an itm8 problem/);
   assert.ok(none.includes(BYPASS_DOC));
@@ -90,6 +88,37 @@ test('an outage next to a real reason leads with the real reason', () => {
   const md = summary(recordOf({ files: ['infra/main.bicep'], tools: { ...ran, opengrep: { ran: false, error: 'exit 2' } } }));
   assert.match(md, /\*\*Needs a person: Touches CI, deployment or infrastructure configuration \(and 1 more below\)\.\*\*/);
   assert.match(section(md, 'Who acts'), /\*\*itm8:\*\* the gate itself did not work \(opengrep did not produce a result/);
+});
+
+test('an AI review that did not complete: the customer admin checks the add-on in their own Azure, not itm8', () => {
+  const record = recordOf({ aiReview: { requested: true, error: 'review-find: HTTP 401' } });
+  assert.equal(record.verdict, 'needs-person', 'the policy (aiReview.notCompleted) decides the verdict; only the wording changes');
+  const md = summary(record);
+  assert.match(
+    md,
+    /\*\*Needs a person: The AI review did not complete \(review-find: HTTP 401\)\.\*\* Nothing in your change causes this: the AI review runs in your own Azure\. Check the AI review add-on there, then run the job again\.\n/,
+  );
+  const who = section(md, 'Who acts');
+  assert.match(
+    who,
+    /^- \*\*The customer admin:\*\* The AI review did not complete \(review-find: HTTP 401\)\. Nothing in your change causes this\. The AI review runs in your own Azure: check the AI review add-on there \(\[causes and fixes\]\(.+\)\), then run the job again\. If the change cannot wait, the customer admin can use the \[emergency bypass\]\(.+\)\.$/m,
+  );
+  assert.ok(who.includes(`[causes and fixes](${AI_REVIEW_DOC})`));
+  assert.ok(who.includes(`[emergency bypass](${BYPASS_DOC})`));
+  assert.ok(!/itm8 problem|tell itm8|\*\*itm8|could not finish/.test(md), 'it is not an itm8 problem');
+  assert.ok(!md.includes('### Fix it'), 'nothing to fix in the code');
+  assert.ok(AI_REVIEW_DOC.endsWith('docs/ai-review-onboarding.md#when-the-summary-says-the-ai-review-needs-a-person'));
+  const doc = readFileSync(new URL('../docs/ai-review-onboarding.md', import.meta.url), 'utf8');
+  assert.match(doc, /^## When the summary says the AI review needs a person$/m, 'the link has a target');
+
+  // Next to a scanner that did not run, both parties are named; the add-on leads.
+  const both = summary(recordOf({ tools: { ...ran, opengrep: { ran: false, error: 'exit 2' } }, aiReview: { requested: true, error: 'timeout' } }));
+  assert.match(both, /\*\*Needs a person: The AI review did not complete \(timeout\) \(and 1 more below\)\.\*\* Nothing in your change causes this: the AI review runs in your own Azure\./);
+  assert.match(section(both, 'Who acts'), /- \*\*The customer admin:\*\* The AI review did not complete \(timeout\)\./);
+  assert.match(section(both, 'Who acts'), /- \*\*itm8:\*\* the gate itself did not work \(opengrep did not produce a result \(exit 2\)\)/);
+
+  // Level 1: the same wording, and it says that nothing blocks.
+  assert.match(summary(recordOf({ level: 1, aiReview: { requested: true, error: 'timeout' } })), /then run the job again\. Level 1 is advice: this result does not block the merge\./);
 });
 
 test('AI review values missing: a setup gap for itm8 or the customer admin, worded for one or more values', () => {

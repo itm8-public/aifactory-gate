@@ -1,8 +1,8 @@
 # Why the gate asks for a person, and how a change gets merged
 
 *A plain-language reference for teams using the itm8 AI Factory gate. Written for version 0.1.0;
-the sections on steering, reuse, who acts and the emergency bypass describe 0.5.0, and the tests'
-own check 0.6.0.*
+the sections on steering, reuse, who acts and the emergency bypass describe 0.5.0, the tests'
+own check 0.6.0, and who acts when the AI review did not complete 0.6.1.*
 
 ## The short answer
 
@@ -156,6 +156,16 @@ admin), **why**, and a short **Fix it** block: plain steps, and a prompt you can
 tool (Claude, GitHub Copilot, Lovable, Cursor) or hand to a person. The prompt only names files,
 lines and the gate's own rules; it never repeats a secret or text from the change.
 
+| The summary says | Who acts |
+| --- | --- |
+| A secret, a failed test, a finding, or a check that did not run | You, the contributor: see Fix it. |
+| CI or infrastructure files, identity, a migration, dependencies, no tests, steering, a critical AI finding | The person who clears `needs-person` (below); at level 1 no one has to. You can often avoid it next time: see Fix it. |
+| *AI review is on, but its values … are missing* | itm8 or the customer admin: the gate setup of the repository. |
+| *The AI review did not complete (…)* | The customer admin. The AI review runs in your own Azure, so the summary points to the AI review add-on there and its [causes and fixes](ai-review-onboarding.md#when-the-summary-says-the-ai-review-needs-a-person), then says to run the job again. Since 0.6.1; before it, the summary called this an itm8 problem. |
+| *The gate could not finish* (a scanner gave no result, the changes could not be read, no verdict at all) | itm8: the gate itself did not work. Run the job again; if it keeps failing, tell itm8. |
+
+Nothing in your change causes the last three, so none of them has a Fix it block.
+
 The same text goes on the pull request as one comment, updated on every run, when the caller
 grants `pull-requests: write`. Without it, the job summary has it.
 
@@ -176,13 +186,17 @@ redesign proposal addresses it directly.
 
 ## Emergency bypass
 
-For when **the gate itself fails** — an itm8 problem, not a finding. The summary then reads "The
-gate could not finish": a scanner gave no result, the AI review could not be reached, or the gate
-produced no verdict at all. It is never for `fail` or for a `needs-person` about the change itself:
+For when **the gate itself fails**, or **the AI review did not complete**: nothing in the change
+causes either. The summary then reads "The gate could not finish" (a scanner gave no result, the
+changes could not be read, or the gate produced no verdict at all: an itm8 problem) or "The AI
+review did not complete". It is never for `fail` or for a `needs-person` about the change itself:
 those are about the code, and a bypass would let a secret or a real problem into `main`.
 
-When the part that could not finish is the AI review, remember that it runs in your own Azure:
-check the add-on first ([causes and fixes](ai-review-onboarding.md#when-the-summary-says-the-ai-review-needs-a-person)).
+When it is the AI review, the customer admin acts, not itm8: the review runs in your own Azure,
+through the AI review add-on. Check the add-on first
+([causes and fixes](ai-review-onboarding.md#when-the-summary-says-the-ai-review-needs-a-person)):
+its federated credentials, `review-token-scope`, the endpoint and the deployments. Then run the job
+again. Since 0.6.1 the summary says so itself.
 
 1. **Run the job again** (the run's page, *Re-run jobs*). Most outages pass in minutes.
 2. **Tell itm8**, with the link to the run. On an organization repository the itm8 review team can

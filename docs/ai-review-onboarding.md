@@ -162,5 +162,12 @@ Each of these is `needs-person` (the policy's `aiReview.notCompleted`), never a 
 | *The AI review did not complete (review-find: HTTP 401)* or *(… HTTP 403)* | The token was issued for the wrong scope, or the identity may not call the deployments. | Match `review-token-scope` to the endpoint kind. Check the identity's access on the review Foundry in your Azure. |
 | *The AI review did not complete (review-find: HTTP 404)* | The endpoint is wrong, or the deployments named in `policy/models.v1.json` do not exist there. | Check the endpoint against the add-on's outputs, and the deployment names on the review Foundry. |
 
+Any other *The AI review did not complete (…)*, such as HTTP 429, a 5xx or a timeout, is usually
+brief: run the job again.
+
+Since gate 0.6.1 the summary of a review that did not complete says the customer admin acts and
+links here. Before it, the summary called this "an itm8 problem"; the cause is still most often the
+add-on, as above.
+
 Gate versions before 0.4.0 do not have the first row. There, empty values also show as *The AI
 review did not complete (…)*.
