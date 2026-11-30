@@ -104,9 +104,16 @@ that run. The PR's own "Why" section says which.
 
 ## What the AI review does and does not change
 
-The AI review is **off by default** and must be turned on per repository. Turning it off is not a
-reason any change is blocked: when it is off, the policy simply does not add any AI-related
-reason ([`engine/src/policy.mjs:45`](../engine/src/policy.mjs)).
+The AI review is **optional and off by default**. Without it, the gate runs its deterministic
+checks as before. Turning it off is not a reason any change is blocked: when it is off, the
+policy simply does not add any AI-related reason ([`engine/src/policy.mjs:45`](../engine/src/policy.mjs)).
+
+It runs **in the customer's own Azure**, not at itm8. To add it, deploy the itm8 "AI review" add-on
+package from the Wizard into your Azure. Its outputs are the three values the caller needs
+(`review-endpoint`, `azure-client-id`, `azure-tenant-id`). Then run `setup-repo.mjs --ai-review`
+with them; `setup-repo.mjs --print-oidc` prints the subject prefix the add-on needs for each
+repository. Deploying the add-on needs no git connection, and a repository can be added at any
+time later. See [`ai-review-onboarding.md`](ai-review-onboarding.md).
 
 When it is **on**, it can only make a verdict *stricter*, never looser:
 
@@ -173,6 +180,9 @@ For when **the gate itself fails** — an itm8 problem, not a finding. The summa
 gate could not finish": a scanner gave no result, the AI review could not be reached, or the gate
 produced no verdict at all. It is never for `fail` or for a `needs-person` about the change itself:
 those are about the code, and a bypass would let a secret or a real problem into `main`.
+
+When the part that could not finish is the AI review, remember that it runs in your own Azure:
+check the add-on first ([causes and fixes](ai-review-onboarding.md#when-the-summary-says-the-ai-review-needs-a-person)).
 
 1. **Run the job again** (the run's page, *Re-run jobs*). Most outages pass in minutes.
 2. **Tell itm8**, with the link to the run. On an organization repository the itm8 review team can

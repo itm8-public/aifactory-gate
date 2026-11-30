@@ -32,13 +32,15 @@ not let an author approve their own PR). So the unblock is done where it can be 
 - **`setup-repo.mjs --profile solo`** sets the ruleset to not require a code-owner review (a solo
   customer has no second reviewer); the gate check and the itm8/repo-admin bypass actor are unchanged,
   so the serious cases the gate still blocks remain itm8's to clear.
-- **AI review:** the solo caller template documents turning the review on only when itm8 has
-  provisioned the identity and supplied the inputs (see [`ai-review-onboarding.md`](ai-review-onboarding.md)).
+- **AI review:** the solo caller template documents turning the review on only when the identity
+  is provisioned and the inputs are there (see [`ai-review-onboarding.md`](ai-review-onboarding.md)).
   Fully automating the managed-identity / OIDC / consent setup is **not** done here — it remains the
-  manual onboarding step, flagged for a later change. *Update (0.4.0): done. The review identity lives
-  in itm8's tenant and is provisioned from the Management App after consent; `setup-repo.mjs
-  --ai-review` writes the values and refuses empty ones. See
-  [`ai-review-onboarding.md`](ai-review-onboarding.md).*
+  manual onboarding step, flagged for a later change. *Update (2026-11-30): the AI review is an
+  optional add-on that runs only in the customer's own Azure. The customer deploys the itm8 "AI
+  review" add-on from the Wizard (no git connection needed); its outputs are the three caller
+  values, and `setup-repo.mjs --ai-review` writes them and refuses empty ones. itm8 hosts no review
+  model and keeps no review identity. This replaces the 0.4.0 note that put the identity in itm8's
+  tenant. See [`ai-review-onboarding.md`](ai-review-onboarding.md).*
 
 The deliberate trade-off, accepted by the owner: on the solo profile, ordinary green-zone CI/infra
 changes are self-served by the customer with only automated assurance (scanners, tests, and the AI
@@ -66,9 +68,9 @@ assumption fails.
    pull turns into a human gate with no automatic retry.
 
 3. **The AI review's day-one value is not delivered.** The gate promises "AI reviews and passes
-   most changes," but the AI review is off by default and needs itm8's review Foundry endpoint,
-   the customer's managed identity wired to GitHub OIDC (a federated credential), the customer's
-   consent, and a token budget — none of it automated ([`.github/workflows/gate.yml:28-46`](../.github/workflows/gate.yml),
+   most changes," but the AI review is off by default and needs a review Foundry endpoint,
+   a managed identity wired to GitHub OIDC (a federated credential), and a token budget — none
+   of it automated at the time of this note ([`.github/workflows/gate.yml:28-46`](../.github/workflows/gate.yml),
    [`README.md:85`](../README.md)). So the first experience of the gate is "it blocks me," not
    "it reviews and passes me."
 
@@ -141,9 +143,12 @@ Do **not** touch `policy.v1.json` for this. The deterministic engine should keep
 - Gate flipping the default on the identity being provisioned — never ship `ai-review: true` with
   empty endpoint/client-id, or every run signs in, fails, and returns `needs-person`
   ([`gate.yml:85-104`](../.github/workflows/gate.yml), `notCompleted` → `needs-person`).
-- *Update (0.4.0): the identity is not created in the customer's tenant; it lives in itm8's tenant
-  and the Management App provisions it. `setup-repo.mjs --ai-review` writes the inputs and refuses
-  empty ones, and the gate names missing values instead of trying to sign in. See
+- *Update (2026-11-30): the review runs only in the customer's own Azure, as an optional add-on
+  the customer deploys from the Wizard; its managed identity gets the federated credentials for
+  each repository (`setup-repo.mjs --print-oidc` prints the prefix). `setup-repo.mjs --ai-review`
+  writes the inputs and refuses empty ones, and the gate names missing values instead of trying to
+  sign in. The review stays off by default: code often does not exist yet when a customer starts.
+  This replaces the 0.4.0 note that put the identity in itm8's tenant. See
   [`ai-review-onboarding.md`](ai-review-onboarding.md).*
 - **Recommendation: adopt, but sequence it after (i) and (iii).** The value is real, but it
   depends on the identity automation existing first.

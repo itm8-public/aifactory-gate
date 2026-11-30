@@ -94,7 +94,7 @@ export function aiValuesMissing(missing) {
   const one = missing.length === 1;
   return (
     `AI review is on, but ${one ? 'its value' : 'its values'} ${missing.join(', ')} ${one ? 'is' : 'are'} missing in .github/workflows/aifactory-gate.yml. ` +
-    `${one ? 'It comes' : 'They come'} from the customer's page in the AI Factory Management App: set ${one ? 'it' : 'them'} with setup-repo.mjs --ai-review, or set ai-review: false until ${one ? 'it is' : 'they are'} there`
+    `${one ? 'It comes' : 'They come'} from the outputs of the AI review add-on in your own Azure: set ${one ? 'it' : 'them'} with setup-repo.mjs --ai-review, or set ai-review: false until ${one ? 'it is' : 'they are'} there`
   );
 }
 

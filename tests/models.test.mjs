@@ -174,7 +174,7 @@ test('policy: AI review on without its values names them and where they come fro
   assert.equal(r.verdict, 'needs-person', 'the same action as a review that did not complete');
   assert.equal(r.reasons.length, 1);
   assert.match(r.reasons[0].text, /^AI review is on, but its value azure-client-id is missing in \.github\/workflows\/aifactory-gate\.yml\./);
-  assert.match(r.reasons[0].text, /customer's page in the AI Factory Management App/);
+  assert.match(r.reasons[0].text, /outputs of the AI review add-on in your own Azure/);
   assert.doesNotMatch(r.reasons[0].text, /did not complete/);
   const all = decide({ ...base, aiReview: { requested: true, missing: ['review-endpoint', 'azure-client-id', 'azure-tenant-id'] } });
   assert.match(all.reasons[0].text, /its values review-endpoint, azure-client-id, azure-tenant-id are missing/);
