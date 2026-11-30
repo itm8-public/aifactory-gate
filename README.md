@@ -147,6 +147,7 @@ A repository can be added at any time later. See [`docs/ai-review-onboarding.md`
 ```bash
 npm test                                   # engine and setup script tests (Node 22 or later, no dependencies)
 node scripts/build-image.mjs               # engine image, every version and checksum from pins.json
+node scripts/pins-drift.mjs                # is a newer scanner or base image due for a re-pin (14 days or older)?
 node engine/bin/aifactory-review.mjs verdict --repo . --out ./out --zone green --level 1 --check tests=success
 ```
 

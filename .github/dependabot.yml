@@ -11,7 +11,8 @@
 # - image/Dockerfile takes its base image and the three scanner versions from ARG values that
 #   scripts/build-image.mjs fills from pins.json (base image digest, gitleaks, opengrep, osv-scanner
 #   with their sha256). `FROM ${PIN_BASE_IMAGE}` has no literal image, so there is no docker entry.
-#   The pins are moved by hand, at least 14 days after a release.
+#   The pins are moved by hand, at least 14 days after a release. The weekly Pins drift workflow
+#   (.github/workflows/pins-drift.yml, scripts/pins-drift.mjs) opens one issue when a newer one is due.
 # - The engine image reference in gate.yml (`GATE_IMAGE`, an env value, not a `uses:`) is written
 #   by `scripts/release.mjs pin` on a maintainer's release commit; the caller template's
 #   `gate.yml@v0` is a tag channel on purpose.
