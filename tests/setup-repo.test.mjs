@@ -115,7 +115,10 @@ test('--ai-review refuses empty values, listing every problem in plain words', (
     [{ '--azure-tenant-id': '   ' }, /--azure-tenant-id is empty/],
     [{ '--review-token-scope': '' }, /--review-token-scope is empty/],
   ]) {
-    assert.throws(() => parseArgs(aiArgs(over)), (err) => problem.test(err.message) && /Management App/.test(err.message) && /Nothing was changed/.test(err.message));
+    assert.throws(
+      () => parseArgs(aiArgs(over)),
+      (err) => problem.test(err.message) && /outputs of the AI review add-on deployed in your own Azure/.test(err.message) && /Nothing was changed/.test(err.message),
+    );
   }
   // A flag with no value does not swallow the next flag.
   assert.throws(() => parseArgs(['--repo', 'o/r', '--ai-review', '--review-endpoint', '--azure-client-id', CLIENT, '--azure-tenant-id', TENANT]), /--review-endpoint is empty/);
@@ -347,6 +350,17 @@ test('run --ai-review: the dry run only reads; --apply writes branch, file and p
     ['POST repos/o/r/git/refs', `PUT repos/o/r/contents/${CALLER_PATH}`, 'POST repos/o/r/pulls'],
   );
   assert.match(Buffer.from(live.writes[1].body.content, 'base64').toString('utf8'), /ai-review: true/);
+  // The pull request says where the review runs: the add-on in the customer's own Azure, never itm8.
+  const prBody = live.writes[2].body.body;
+  assert.match(prBody, /optional AI review[\s\S]*AI review add-on deployed in your own Azure/);
+  assert.doesNotMatch(prBody, /itm8's tenant|Management App|consent/);
+});
+
+test('the caller template describes the AI review as an optional add-on in the customer\'s own Azure', () => {
+  assert.match(template, /The AI review is optional/);
+  assert.match(template, /deploy the itm8 "AI review" add-on from the Wizard into your own Azure/);
+  assert.match(template, /--print-oidc/);
+  assert.doesNotMatch(template, /itm8's (tenant|review Foundry)|Management App|consent/);
 });
 
 test('run --ai-review: nothing to do when the values are already there; a clear error without a caller', () => {
@@ -393,6 +407,8 @@ test('--print-oidc only reads, and prints the immutable prefix when the reposito
   run(['--repo', 'org/repo', '--print-oidc'], { gh, out: (l) => out.push(l), err: (l) => err.push(l) });
   assert.deepEqual(out, ['repo:Org@11/Repo@22'], 'stdout carries the prefix alone, ready to paste');
   assert.match(err.join('\n'), /repo:Org@11\/Repo@22:pull_request\n {2}repo:Org@11\/Repo@22:ref:refs\/heads\/main/);
+  assert.match(err.join('\n'), /AI review add-on's managed identity trusts these[\s\S]*Give the prefix to the AI review add-on in your Azure/);
+  assert.doesNotMatch(err.join('\n'), /Management App|ask itm8/);
   assert.equal(writes.length, 0);
 });
 

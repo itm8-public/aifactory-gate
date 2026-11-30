@@ -10,7 +10,7 @@ on:
 
 permissions:
   contents: read
-  id-token: write # the gate signs in to itm8's review Foundry with GitHub OIDC when ai-review is on
+  id-token: write # when ai-review is on, the gate signs in to the review Foundry in your Azure with GitHub OIDC
   actions: read # a push to main reuses the pull request's verdict
   pull-requests: write # the gate posts its result as one pull request comment
 
@@ -26,9 +26,10 @@ jobs:
       #               # confirmed critical/high findings and yellow/red infra still need a person.
       node-version: '24'
       test-command: npm ci && npm test
-      # The AI review. The values come from the customer's page in the AI Factory Management App,
-      # once the customer's consent is recorded there; the review identity lives in itm8's tenant,
-      # so nothing is set up in the customer's Azure. Turn it on with
+      # The AI review is optional: while it is off, the gate runs its deterministic checks as
+      # before. To add it, deploy the itm8 "AI review" add-on from the Wizard into your own Azure;
+      # its outputs are the three values below. `setup-repo.mjs --print-oidc` prints the subject
+      # prefix the add-on needs for this repository. Then turn it on with
       # `setup-repo.mjs --repo OWNER/NAME --ai-review ...` (it refuses empty or malformed values
       # and opens a pull request), not by hand: ai-review: true with an empty value makes every
       # PR need a person. See docs/ai-review-onboarding.md.

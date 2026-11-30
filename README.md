@@ -2,7 +2,7 @@
 
 The itm8 AI Factory review gate for repositories where customers build with AI coding tools. Every pull request runs the project's tests and three scanners, and a deterministic policy decides `pass`, `fail` or `needs-person`. At responsibility level 2 the result is a required check: nothing reaches `main` or production without it.
 
-Status: 0.1.0. Facts (tests, secrets, code security, dependencies) are live-tested on GitHub. The AI review is built and unit-tested but off by default; it needs itm8's review Foundry and the customer's consent, then one input in the caller (`ai-review: true`).
+Facts (tests, secrets, code security, dependencies) are live-tested on GitHub. The AI review is optional and off by default. Without it the deterministic gate runs as before. To add it, the customer deploys the itm8 "AI review" add-on into their own Azure and turns it on with `setup-repo.mjs --ai-review` (see [AI review](#ai-review-optional-add-on)).
 
 ## How it works
 
@@ -45,9 +45,13 @@ None of that reaches the verdict job now.
 - **A skipped check.** GitHub counts a required check whose job was skipped as passed. So the verdict job runs with `always()`, and its last step, Enforce, does too. At levels 2 and 3, a run cancelled while the tests run cannot leave `gate / verdict` passed: the tests count as not run, or no verdict is made, or the job is cancelled.
 - **What it costs.** One more runner start and checkout per run, usually seconds to tens of seconds of wall time; Node is set up only in the tests job, as before. On private repositories, one more billed job-minute (GitHub rounds each job up to a minute). A push that reuses the pull request's verdict runs no tests. On such a push the reuse job checks the candidate against the commit before the tests job decides to skip. The verdict job checks it again. If the two checks disagree, the verdict says the tests did not run; it never passes without them.
 
-## AI review (off by default)
+## AI review (optional add-on)
 
-When the caller sets `ai-review: true`, the gate signs in to itm8's review Foundry with GitHub OIDC (no stored secret) and runs, after the scanners. The review identity lives in itm8's tenant, and its values come from the customer's page in the AI Factory Management App once the customer's consent is recorded there. `setup-repo.mjs --ai-review` writes them; see [`docs/ai-review-onboarding.md`](docs/ai-review-onboarding.md). If `ai-review` is true but a value is empty, the gate does not try to sign in. The verdict is `needs-person` with the names of the missing values.
+The AI review is optional. Without it, the deterministic gate above runs as before, and nothing is blocked because the review is off.
+
+To add it, the customer deploys the itm8 "AI review" add-on package from the Wizard into their own Azure. The review Foundry, its model deployments and the managed identity the gate signs in as all live in the customer's subscription; itm8 does not host the model. The add-on's outputs are the three values the caller needs: `review-endpoint`, `azure-client-id` and `azure-tenant-id`. Deploying it needs no git connection, so it can come before any code exists, and repositories can be added to it at any time later.
+
+When the caller sets `ai-review: true` with those values, the gate signs in to the customer's review Foundry with GitHub OIDC (no stored secret) and runs the review after the scanners. `setup-repo.mjs --ai-review` writes the values; see [`docs/ai-review-onboarding.md`](docs/ai-review-onboarding.md). If `ai-review` is true but a value is empty, the gate does not try to sign in. The verdict is `needs-person` with the names of the missing values.
 
 | Step              | Who                      | What                                                                                              |
 | ----------------- | ------------------------ | ------------------------------------------------------------------------------------------------- |
@@ -126,17 +130,17 @@ repository set up without `--profile solo` keeps the standard, code-owner-review
 [`docs/solo-developer-redesign.md`](docs/solo-developer-redesign.md) for the trust model and the
 security rationale.
 
-### Turning on the AI review
+### Turning on the AI review (optional)
 
-After the customer's consent is recorded, their page in the AI Factory Management App shows the values and the command. The command opens a pull request in the repository that sets the AI review lines of the caller. It is a dry run until `--apply`, and it refuses empty or malformed values:
+First deploy the itm8 "AI review" add-on from the Wizard into your own Azure. Its outputs are the three values below. The add-on trusts each repository through its GitHub OIDC subject prefix; `--print-oidc` prints it. Then the `--ai-review` command opens a pull request in the repository that sets the AI review lines of the caller. It is a dry run until `--apply`, and it refuses empty or malformed values:
 
 ```bash
+node scripts/setup-repo.mjs --repo OWNER/NAME --print-oidc   # the OIDC subject prefix the add-on needs for this repository
 node scripts/setup-repo.mjs --repo OWNER/NAME --ai-review --review-endpoint https://NAME.openai.azure.com \
   --azure-client-id GUID --azure-tenant-id GUID [--review-token-scope https://ai.azure.com/.default] --apply
-node scripts/setup-repo.mjs --repo OWNER/NAME --print-oidc   # the OIDC subject prefix for the review identity
 ```
 
-See [`docs/ai-review-onboarding.md`](docs/ai-review-onboarding.md).
+A repository can be added at any time later. See [`docs/ai-review-onboarding.md`](docs/ai-review-onboarding.md).
 
 ## Develop
 
@@ -194,4 +198,4 @@ The expected verdicts live in `CASES` in `scripts/canary.mjs`. `tests/canary.tes
 
 ## Licence
 
-MIT, see `LICENSE`. The scanners, rules and workflow are free to use. The AI review and the person review are services for itm8 customers: they need an identity that itm8 sets up for the customer's GitHub organization, so nothing in this repository grants them.
+MIT, see `LICENSE`. The scanners, rules and workflow are free to use. The AI review runs only in the customer's own Azure, through the itm8 "AI review" add-on; nothing in this repository grants access to a model. The person review is a service for itm8 customers.

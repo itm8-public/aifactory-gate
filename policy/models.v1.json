@@ -1,6 +1,6 @@
 {
   "version": "1",
-  "description": "Model deployments on the itm8 review Foundry, by role. All are Data Zone Standard (EU) deployments. Deployment names are set when the review Foundry is created; a change here must pass the evaluation set first.",
+  "description": "Model deployments on the review Foundry in the customer's own Azure, by role. The itm8 AI review add-on creates them with these names; all are Data Zone Standard (EU) deployments. A change here must pass the evaluation set first, and the add-on must create a new name before a release uses it.",
   "find": { "deployment": "review-find", "structured": true },
   "verify": { "deployment": "review-verify", "structured": true },
   "explain": { "deployment": "review-explain", "structured": true }

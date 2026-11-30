@@ -20,8 +20,11 @@
 //             the gate self-serves green-zone CI/infra; the gate still blocks (and only itm8 / the
 //             repo admin can bypass) for secrets, the red zone, confirmed critical/high findings and
 //             yellow/red-zone infra. Omit it for the standard, code-owner-reviewed setup.
-// --ai-review turns the AI review on in .github/workflows/aifactory-gate.yml with the values from
-//             the customer's page in the AI Factory Management App (consent is recorded there first).
+// --ai-review turns the optional AI review on in .github/workflows/aifactory-gate.yml. It runs in
+//             the customer's own Azure: deploy the itm8 "AI review" add-on from the Wizard there
+//             first (no git connection needed), and pass its three outputs as --review-endpoint,
+//             --azure-client-id and --azure-tenant-id. Without the AI review the gate runs its
+//             deterministic checks as before; a repository can get it at any time later.
 //             It opens a pull request with the change, and refuses empty or malformed values, so a
 //             caller never gets ai-review: true without them. The same change grants the optional
 //             actions: read and pull-requests: write where the caller does not name them yet (a
@@ -37,8 +40,9 @@
 //             given alone it adds only these files. It opens one pull request on the branch
 //             aifactory/ai-tools and never overwrites a file that is already there: .claude/settings.json
 //             is merged, every other existing file is kept, and the output says what was kept.
-// --print-oidc prints the repository's GitHub OIDC subject prefix, which the review identity's
-//             federated credentials are written for. It only reads.
+// --print-oidc prints the repository's GitHub OIDC subject prefix, which the AI review add-on needs
+//             for each repository: its managed identity gets the federated credentials
+//             PREFIX:pull_request and PREFIX:ref:refs/heads/main. It only reads.
 // Needs the GitHub CLI signed in: admin rights on the repository for the ruleset and environments;
 // write access and the token's workflow scope for --ai-review; write access for --tools.
 import { execFileSync } from 'node:child_process';
@@ -180,7 +184,7 @@ export function checkAiReview(values) {
       [
         'the AI review was not turned on, because:',
         ...problems.map((p) => `  - ${p}`),
-        "Copy the values from the customer's page in the AI Factory Management App, where the customer's consent is recorded first. Nothing was changed.",
+        'Copy the three values from the outputs of the AI review add-on deployed in your own Azure (from the Wizard). Nothing was changed.',
       ].join('\n'),
     );
   }
@@ -380,9 +384,9 @@ export function aiReviewCalls({ repo, defaultBranch, baseSha, branchExists, file
         head: AI_REVIEW_BRANCH,
         base: defaultBranch,
         body: [
-          "Turns on the AI review in the aifactory gate, with the values from the customer's page in the AI Factory Management App, where the customer's consent is recorded.",
+          'Turns on the optional AI review in the aifactory gate, with the three values from the AI review add-on deployed in your own Azure.',
           '',
-          'The review identity lives in itm8\'s tenant: nothing changes in your Azure. Written by `setup-repo.mjs --ai-review`.',
+          "The review runs on the review Foundry in your Azure, and the gate signs in as the add-on's managed identity with GitHub OIDC (no stored secret). Written by `setup-repo.mjs --ai-review`.",
           '',
           "Where the caller did not name them yet, it also grants `actions: read` (a push to main reuses the pull request's verdict) and `pull-requests: write` (the gate posts its result as one pull request comment). Both are optional: the gate works without them.",
         ].join('\n'),
@@ -535,7 +539,7 @@ export function toolFilesCalls({ repo, defaultBranch, baseSha, branchExists, fil
 export function oidcPrefix(customization, fullName) {
   if (customization.use_default === false && customization.include_claim_keys?.length) {
     throw new Error(
-      `${fullName} uses a custom OIDC subject template (${customization.include_claim_keys.join(', ')}), so its subjects are not repo:…:pull_request. The review identity's federated credentials must be written for that template; ask itm8`,
+      `${fullName} uses a custom OIDC subject template (${customization.include_claim_keys.join(', ')}), so its subjects are not repo:…:pull_request. Write the AI review add-on's federated credentials for that template by hand`,
     );
   }
   if (customization.use_immutable_subject) {
@@ -568,10 +572,10 @@ export function run(argv, { gh = realGh, out = console.log, err = console.error 
     err(
       [
         '',
-        `The OIDC subject prefix of ${fullName}. The review identity trusts these subjects`,
-        '(issuer https://token.actions.githubusercontent.com, audience api://AzureADTokenExchange):',
+        `The OIDC subject prefix of ${fullName}. The AI review add-on's managed identity trusts these`,
+        'subjects (issuer https://token.actions.githubusercontent.com, audience api://AzureADTokenExchange):',
         ...oidcSubjects(prefix).map((s) => `  ${s}`),
-        "Paste the prefix into the customer's page in the AI Factory Management App.",
+        'Give the prefix to the AI review add-on in your Azure when you add this repository to it.',
       ].join('\n'),
     );
     return;

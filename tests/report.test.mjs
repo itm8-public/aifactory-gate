@@ -98,7 +98,7 @@ test('AI review values missing: a setup gap for itm8 or the customer admin, word
   assert.match(section(md, 'Who acts'), /- \*\*itm8 or the customer admin:\*\* AI review is on, but its value azure-client-id is missing/);
   assert.equal(
     aiValuesMissing(['azure-client-id']),
-    "AI review is on, but its value azure-client-id is missing in .github/workflows/aifactory-gate.yml. It comes from the customer's page in the AI Factory Management App: set it with setup-repo.mjs --ai-review, or set ai-review: false until it is there",
+    'AI review is on, but its value azure-client-id is missing in .github/workflows/aifactory-gate.yml. It comes from the outputs of the AI review add-on in your own Azure: set it with setup-repo.mjs --ai-review, or set ai-review: false until it is there',
   );
   assert.match(aiValuesMissing(['review-endpoint', 'azure-tenant-id']), /its values review-endpoint, azure-tenant-id are missing .*\. They come from .*: set them with .*until they are there$/);
 });

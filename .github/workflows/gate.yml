@@ -31,19 +31,19 @@ on:
         type: string
         default: '.'
       ai-review:
-        description: Run the AI review (find, verify, explain) on itm8's review Foundry. Needs the three inputs below, from the customer's page in the AI Factory Management App, where the customer's consent is recorded.
+        description: Run the optional AI review (find, verify, explain) on the review Foundry in the customer's own Azure. Needs the three inputs below, the outputs of the itm8 "AI review" add-on deployed there. Off, the gate runs its deterministic checks only.
         type: boolean
         default: false
       review-endpoint:
-        description: The review Foundry's https origin.
+        description: The https origin of the review Foundry in the customer's Azure (an output of the AI review add-on).
         type: string
         default: ''
       azure-client-id:
-        description: Client id of the customer's review identity in itm8's tenant (no secret; GitHub OIDC).
+        description: Client id of the AI review add-on's managed identity in the customer's tenant (no secret; GitHub OIDC).
         type: string
         default: ''
       azure-tenant-id:
-        description: itm8's tenant id, where the review identity lives.
+        description: The customer's Azure tenant id, where the AI review add-on's managed identity lives.
         type: string
         default: ''
       review-token-scope:
@@ -254,7 +254,7 @@ jobs:
             list=$(IFS=,; echo "${missing[*]}")
             echo "missing=$list" >> "$GITHUB_OUTPUT"
             if [ ${#missing[@]} -eq 1 ]; then what="its value is missing: $list. It comes"; else what="its values are missing: ${list//,/, }. They come"; fi
-            echo "::warning title=aifactory gate::AI review is on, but $what from the customer's page in the AI Factory Management App."
+            echo "::warning title=aifactory gate::AI review is on, but $what from the outputs of the AI review add-on in your own Azure."
           fi
 
       # A failed sign-in does not stop the gate: the engine then records that the AI review did not
