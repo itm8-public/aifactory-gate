@@ -142,6 +142,15 @@ node scripts/setup-repo.mjs --repo OWNER/NAME --ai-review --review-endpoint http
 
 A repository can be added at any time later. See [`docs/ai-review-onboarding.md`](docs/ai-review-onboarding.md).
 
+### Reporting to your dashboard (optional, 0.7.0)
+
+If you run your own AI Factory dashboard, the gate can report each push to `main` there, so the dashboard shows the review gate next to your deploys. It is off by default; with the inputs empty, nothing is sent and nothing changes.
+
+1. In the dashboard's settings, add a reporter: provider `github`, issuer `https://token.actions.githubusercontent.com`, subject `repo:OWNER/NAME:ref:refs/heads/main`, `repositoryId` (the repository's numeric id), `may: ["checks"]` and `apps: ["<solution id>"]`.
+2. In the caller, set `dashboard-url` to the dashboard's https origin and `dashboard-app` to the solution id. The caller already grants `id-token: write`.
+
+After the verdict, on a push to `main` (the dashboard takes tokens from `push` and `workflow_dispatch` runs only), the verdict job posts `{check: "review-gate", app, commit: {sha}, outcome, counts}` to `<dashboard-url>/ingest/v1/checks` with the job's own GitHub OIDC token, its audience the dashboard's origin. `outcome` is `pass` (no finding), `warn` (a pass with findings, or an advisory level-1 run that needs a person), `fail` (the gate stopped the change) or `error` (no verdict). `counts` are findings per severity. No finding text, file name, code or author leaves the run, and no secret is stored. A report that fails is a warning in the job; it never changes the verdict.
+
 ## Develop
 
 ```bash

@@ -9,6 +9,9 @@
 //                            change and writes DIR/reuse-candidate.json; always exits 0)
 //   aifactory-review reuse   --repo DIR --out DIR --from FILE (and the verdict options)
 //                            (takes that verdict if it matches this commit; exit 3 when it does not)
+//   aifactory-review dashboard-check --out DIR --sha COMMIT [--app SOLUTION]
+//                            (prints the counts-only check report for the customer's dashboard from
+//                            DIR/verdict.json; outcome error when there is none)
 // The AI review reads AIFACTORY_MODEL_ENDPOINT and AIFACTORY_MODEL_TOKEN (an Entra token), and
 // AIFACTORY_AI_REVIEW_MISSING: the caller inputs gate.yml found empty (comma-separated).
 // AIFACTORY_INPUTS (the caller's inputs as JSON) identifies the settings a verdict was made with;
@@ -27,6 +30,7 @@ import { ZONES } from '../src/policy.mjs';
 import { findReusable, githubApi, inputsHash, reuseVerdict, subjectOf } from '../src/reuse.mjs';
 import { runScanners } from '../src/scan.mjs';
 import { buildVerdict } from '../src/verdict.mjs';
+import { checkReport } from '../src/dashboard.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -44,9 +48,11 @@ export function parseArgs(argv) {
       opts.checks[value.slice(0, at)] = value.slice(at + 1);
     } else opts[key.slice(2)] = value;
   }
-  if (!['scan', 'verdict', 'run', 'reuse', 'find-reusable'].includes(command)) throw new Error('command must be scan, verdict, run, reuse or find-reusable');
-  if (command === 'find-reusable') {
+  if (!['scan', 'verdict', 'run', 'reuse', 'find-reusable', 'dashboard-check'].includes(command))
+    throw new Error('command must be scan, verdict, run, reuse, find-reusable or dashboard-check');
+  if (command === 'find-reusable' || command === 'dashboard-check') {
     if (!opts.out) throw new Error('--out is required');
+    if (command === 'dashboard-check') checkReport(null, { app: opts.app, sha: opts.sha });
     return opts;
   }
   if (!opts.repo || !opts.out) throw new Error('--repo and --out are required');
@@ -142,6 +148,18 @@ export async function findCommand(opts, env, { out = (s) => process.stdout.write
   return 0;
 }
 
+/** The dashboard's check report on stdout. A missing or unreadable verdict reports outcome error. */
+export function dashboardCommand(opts, { out = (s) => process.stdout.write(`${s}\n`) } = {}) {
+  let record = null;
+  try {
+    record = JSON.parse(readFileSync(path.join(opts.out, 'verdict.json'), 'utf8'));
+  } catch {
+    record = null;
+  }
+  out(JSON.stringify(checkReport(record, { app: opts.app, sha: opts.sha })));
+  return 0;
+}
+
 function loadPolicy(opts) {
   const policyPath = opts.policy ?? path.join(root, opts.profile === 'solo' ? 'policy/policy.solo.v1.json' : 'policy/policy.v1.json');
   return JSON.parse(readFileSync(policyPath, 'utf8'));
@@ -185,6 +203,7 @@ async function main(argv) {
     process.stderr.write(`aifactory-review: ${err.message}\n`);
     return 2;
   }
+  if (opts.command === 'dashboard-check') return dashboardCommand(opts);
   mkdirSync(opts.out, { recursive: true });
   if (opts.command === 'find-reusable') return findCommand(opts, process.env);
   const models = JSON.parse(readFileSync(path.join(root, 'policy/models.v1.json'), 'utf8'));
