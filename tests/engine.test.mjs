@@ -200,6 +200,14 @@ test('scanner commands redact secrets and never fail on findings', () => {
   assert.deepEqual(c['osv-scanner'].ok, [0, 1, 128]);
 });
 
+test('scanners trust the mounted checkout as a git safe.directory (opengrep 2.x runs git ls-files)', () => {
+  const c = scannerCommands({ repo: '/github/workspace', out: '/out', rulesDir: '/rules' });
+  for (const name of ['gitleaks', 'opengrep', 'osv-scanner']) {
+    assert.deepEqual(c[name].env, { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'safe.directory', GIT_CONFIG_VALUE_0: '/github/workspace' }, name);
+  }
+  assert.ok(!c.opengrep.args.includes('--no-git-ignore'), 'ignored files stay unscanned');
+});
+
 test('a scanner that fails transiently is retried and can still succeed', () => {
   let calls = 0;
   const run = () => (++calls < 3 ? { error: { code: 'ENOENT' } } : { status: 0 });

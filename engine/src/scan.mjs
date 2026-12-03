@@ -17,20 +17,27 @@ const BACKOFF_MS = [500, 1500]; // waited before retry 1 and retry 2
 
 /** The commands, as data, so tests can check them without running anything. */
 export function scannerCommands({ repo, out, rulesDir = RULES_DIR }) {
+  // The checkout is mounted from the runner and owned by another uid than `node`. opengrep 2.x lists
+  // files with `git ls-files`, which refuses such a repo ("dubious ownership") unless it is a
+  // safe.directory — the same trust the engine's own git calls get with `-c safe.directory=`.
+  const env = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'safe.directory', GIT_CONFIG_VALUE_0: repo };
   return {
     gitleaks: {
       cmd: 'gitleaks',
+      env,
       args: ['dir', repo, '--redact', '--no-banner', '--exit-code', '0', '--report-format', 'json', '--report-path', path.join(out, 'gitleaks.json')],
       ok: [0],
     },
     opengrep: {
       cmd: 'opengrep',
+      env,
       args: ['scan', '--config', rulesDir, '--sarif', '--output', path.join(out, 'opengrep.sarif'), '--quiet', repo],
       ok: [0],
     },
     // 0: no vulnerabilities, 1: vulnerabilities found, 128: no package manifests to scan.
     'osv-scanner': {
       cmd: 'osv-scanner',
+      env,
       args: ['scan', 'source', '--recursive', '--format', 'json', '--output', path.join(out, 'osv.json'), repo],
       ok: [0, 1, 128],
       emptyOn: { 128: { results: [] } },
@@ -45,7 +52,7 @@ function sleep(ms) {
 
 /** Spawns one scanner once and reduces the result to { status, error, stderr }. */
 function runOnce(c) {
-  const r = spawnSync(c.cmd, c.args, { encoding: 'utf8', env: { ...process.env, HOME: '/tmp' }, timeout: 10 * 60 * 1000 });
+  const r = spawnSync(c.cmd, c.args, { encoding: 'utf8', env: { ...process.env, HOME: '/tmp', ...c.env }, timeout: 10 * 60 * 1000 });
   return { status: r.status, error: r.error, stderr: r.stderr };
 }
 
