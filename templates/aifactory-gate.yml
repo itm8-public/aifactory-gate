@@ -37,3 +37,8 @@ jobs:
       review-endpoint: ''
       azure-client-id: ''
       azure-tenant-id: ''
+      # Optional: report each push to main (outcome and finding counts only) to your own AI Factory
+      # dashboard, which lists this repository as a reporter. Empty sends nothing. See the README,
+      # "Reporting to your dashboard".
+      # dashboard-url: https://dashboard.contoso.com
+      # dashboard-app: claims

@@ -50,6 +50,14 @@ on:
         description: Entra scope of the model token. The account endpoint uses the default; a Foundry project endpoint uses https://ai.azure.com/.default.
         type: string
         default: https://cognitiveservices.azure.com/.default
+      dashboard-url:
+        description: Optional. The https origin of your own AI Factory dashboard (e.g. https://dashboard.contoso.com). On a push to main the gate reports its outcome and finding counts there (/ingest/v1/checks) with the job's GitHub OIDC token; no finding text leaves the run. Empty, nothing is sent.
+        type: string
+        default: ''
+      dashboard-app:
+        description: Optional. The solution id the dashboard reports this repository under (lowercase letters, digits, hyphens), one of the reporter's apps there.
+        type: string
+        default: ''
 
 
 # No workflow-wide permissions on purpose. The tests job is the only job that runs repository code
@@ -172,7 +180,7 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-      id-token: write # only used when ai-review is on: the OIDC token for the review Foundry
+      id-token: write # the OIDC token for the review Foundry (ai-review) and for the dashboard (dashboard-url)
     outputs:
       comment: ${{ steps.comment.outputs.text }}
     steps:
@@ -346,6 +354,30 @@ jobs:
           path: ${{ runner.temp }}/gate/verdict.json
           if-no-files-found: warn
           retention-days: 90
+
+      # Opt-in (dashboard-url): the outcome and the finding counts, never their text, to the
+      # customer's own dashboard, which pins this repository's GitHub token as a reporter. The
+      # dashboard takes tokens from push and workflow_dispatch runs only. It never changes the verdict.
+      - name: Report to the dashboard
+        if: ${{ !cancelled() && inputs.dashboard-url != '' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+        continue-on-error: true
+        env:
+          DASHBOARD: ${{ inputs.dashboard-url }}
+          APP: ${{ inputs.dashboard-app }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$DASHBOARD" =~ ^https://[a-z0-9.-]+(:[0-9]{1,5})?$ ]]; then
+            echo "::warning title=aifactory gate::dashboard-url must be an https origin with no path; nothing was reported."
+            exit 0
+          fi
+          mkdir -p "$RUNNER_TEMP/gate"
+          body=$(docker run --rm -v "$RUNNER_TEMP/gate:/out:ro" "$GATE_IMAGE" dashboard-check --out /out --sha "$GITHUB_SHA" --app "$APP")
+          audience=$(jq -rn --arg a "$DASHBOARD" '$a | @uri')
+          token=$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$audience" | jq -r .value)
+          echo "::add-mask::$token"
+          curl -sS --fail-with-body -X POST "$DASHBOARD/ingest/v1/checks" \
+            -H "Authorization: Bearer $token" -H "Content-Type: application/json" -d "$body"
+          echo "Reported $(jq -r .outcome <<< "$body") to the dashboard."
 
       # The engine exits 0 for pass or an advisory level, 1 otherwise. A missing verdict never passes.
       # always(): this job may run in a cancelled run, and must not end green with its steps skipped.

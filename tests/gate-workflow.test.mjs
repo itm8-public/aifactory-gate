@@ -164,3 +164,35 @@ test('Test outcome: one of five words, whatever the tests job wrote', { skip: !b
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('dashboard: opt-in, push runs only, never changes the verdict, counts from the pinned engine', () => {
+  for (const input of ['dashboard-url', 'dashboard-app']) {
+    assert.match(gate, new RegExp(`^ {6}${input}:\n(?: {8}.*\n)*? {8}default: ''$`, 'm'), `${input} is optional and empty by default`);
+  }
+  const v = jobs.verdict;
+  const step = stepNamed(v, 'Report to the dashboard');
+  assert.ok(step, 'a Report to the dashboard step');
+  assert.match(step, /if: \$\{\{ !cancelled\(\) && inputs\.dashboard-url != '' && \(github\.event_name == 'push' \|\| github\.event_name == 'workflow_dispatch'\) \}\}/);
+  assert.match(step, /continue-on-error: true/);
+  const names = stepsOf(v).map((s) => s.split('\n')[0].trim());
+  assert.equal(names.indexOf('- name: Report to the dashboard'), names.indexOf('- name: Enforce') - 1, 'before Enforce, which may end the job');
+  const script = scriptOf(step);
+  assert.match(script, /"\$GATE_IMAGE" dashboard-check --out \/out --sha "\$GITHUB_SHA" --app "\$APP"/);
+  assert.match(script, /-v "\$RUNNER_TEMP\/gate:\/out:ro"/);
+  assert.match(script, /\$ACTIONS_ID_TOKEN_REQUEST_URL&audience=\$audience/);
+  assert.match(script, /echo "::add-mask::\$token"/);
+  assert.match(script, /"\$DASHBOARD\/ingest\/v1\/checks"/);
+  assert.doesNotMatch(step, /secrets\.|verdict\.json|summary\.md|comment\.md/, 'only the engine reads the verdict');
+});
+
+test('dashboard: an address that is not an https origin sends nothing', { skip: !bash() && 'no bash that passes the environment through' }, () => {
+  const script = scriptOf(stepNamed(jobs.verdict, 'Report to the dashboard'));
+  const guard = script.slice(0, script.indexOf('\nmkdir -p'));
+  const run = (url) => spawnSync('bash', ['-c', `${guard}\necho passed`], { encoding: 'utf8', env: { ...process.env, DASHBOARD: url } }).stdout;
+  for (const ok of ['https://dashboard.contoso.com', 'https://aifdash.example.org:8443']) assert.match(run(ok), /passed/, ok);
+  for (const bad of ['http://dashboard.contoso.com', 'https://dashboard.contoso.com/', 'https://x.com/ingest', 'https://a.com" -d x', 'https://A.com']) {
+    const out = run(bad);
+    assert.doesNotMatch(out, /passed/, bad);
+    assert.match(out, /::warning title=aifactory gate::dashboard-url must be an https origin/);
+  }
+});
