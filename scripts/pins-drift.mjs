@@ -146,7 +146,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const pins = JSON.parse(readFileSync(path.join(root, 'pins.json'), 'utf8'));
     const { due, lines } = await check({ pins });
     console.log(lines.join('\n'));
-    if (due) console.log(`\nRe-pin in a pull request: version and sha256 from the release assets in pins.json, then release through @v0-next and the canary.`);
+    if (due) console.log(`\nRe-pin in a pull request: version, sha256 (and the asset name, if it changed) from the release assets in pins.json, then release through @v0-next and the canary.`);
     process.exitCode = due ? 3 : 0;
   } catch (err) {
     console.error(`Cannot check upstream: ${err.message}`);
