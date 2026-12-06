@@ -1,11 +1,3 @@
-// Compares pins.json with upstream: a newer scanner release, or a newer base image digest, that is at
-// least 14 days old (the repository's rule for pinned versions). Run weekly by
-// .github/workflows/pins-drift.yml; nothing is re-pinned automatically. A person reads the release
-// notes and the diff, re-pins in a pull request and releases through @v0-next and the canary.
-//   node scripts/pins-drift.mjs
-// Exit codes: 0 current, 2 cannot check, 3 something is due for a re-pin.
-// Reads public GitHub releases (GITHUB_TOKEN raises the rate limit; no write access is needed) and
-// the public Docker Hub and registry APIs.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,16 +5,12 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 export const MIN_AGE_DAYS = 14;
-// The base image tag is rebuilt often, sometimes more often than every 14 days. When the pinned image
-// is older than this and the tag has moved, it is due even though the newest digest is not 14 days old.
 export const BASE_STALE_DAYS = 45;
-// The upstream repository of each scanner in pins.json.
 export const UPSTREAM = { gitleaks: 'gitleaks/gitleaks', opengrep: 'opengrep/opengrep', osvScanner: 'google/osv-scanner' };
 
 const DAY = 864e5;
 const STABLE_TAG = /^v?(\d+)\.(\d+)\.(\d+)$/;
 
-/** [major, minor, patch] of a stable version or tag, or null for anything else (a prerelease, an alpha). */
 export function parseVersion(v) {
   const m = String(v).match(STABLE_TAG);
   return m ? m.slice(1).map(Number) : null;
@@ -38,10 +26,6 @@ const ageDays = (date, now) => (now - new Date(date)) / DAY;
 const day = (date) => new Date(date).toISOString().slice(0, 10);
 const dueOn = (date) => day(new Date(new Date(date).getTime() + MIN_AGE_DAYS * DAY));
 
-/**
- * Decides for one scanner from its GitHub releases. `due` is the newest stable release that is newer
- * than the pin and at least MIN_AGE_DAYS old; `waiting` is a newer one that is still too new.
- */
 export function scannerDrift({ name, repo, pinned, releases, now = new Date() }) {
   const newer = releases
     .filter((r) => !r.draft && !r.prerelease && parseVersion(r.tag_name) && compareVersions(r.tag_name, pinned) > 0)
@@ -62,17 +46,12 @@ export function scannerDrift({ name, repo, pinned, releases, now = new Date() })
   return { due: Boolean(due), lines };
 }
 
-/** "name:tag@sha256:..." -> { name, tag, digest } for an official Docker Hub image. */
 export function parseImageRef(ref) {
   const m = String(ref).match(/^([a-z0-9._-]+):([\w.-]+)@(sha256:[0-9a-f]{64})$/);
   if (!m) throw new Error(`base image ref is not name:tag@sha256:digest: ${ref}`);
   return { name: m[1], tag: m[2], digest: m[3] };
 }
 
-/**
- * Decides for the base image. `current` is the tag's digest now and when it was pushed; `pinnedCreated`
- * is when the pinned image was built (null when unknown).
- */
 export function baseImageDrift({ ref, current, pinnedCreated, now = new Date() }) {
   const { name, tag, digest } = parseImageRef(ref);
   if (current.digest === digest) return { due: false, lines: [`OK base image ${name}:${tag} is the tag's current digest`] };
@@ -109,7 +88,6 @@ async function hubTag({ name, tag }) {
   return { digest: t.digest, pushed: t.tag_last_pushed ?? t.last_updated };
 }
 
-/** When the linux/amd64 image of a pinned digest was built, from its config in the registry. */
 async function imageCreated({ name, digest }) {
   const { token } = await getJson(`https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/${name}:pull`);
   const reg = `https://registry-1.docker.io/v2/library/${name}`;

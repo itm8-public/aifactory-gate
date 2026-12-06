@@ -1,8 +1,3 @@
-// What a person reads on the pull request: the job summary (summary.md) and, when the caller allows
-// it, the same text as one pull request comment (comment.md). Plain language, no secret values.
-// It opens with the concrete reason and the next step, says who acts and why, then gives a short
-// "Fix it" block with a prompt any AI tool (Claude, GitHub Copilot, Lovable, Cursor) or a person can
-// use. The prompt is built from fixed text, file paths and line numbers only, never from model output.
 import { SEVERITIES } from './facts.mjs';
 import { MODEL_RULES } from './models/prompts.mjs';
 
@@ -13,16 +8,6 @@ export const AI_REVIEW_DOC = 'https://github.com/itm8-public/aifactory-gate/blob
 const MAX_LISTED = 20;
 const MAX_LISTED_COMMENT = 8;
 
-/**
- * Who acts on each kind of reason, and what the contributor can change. `kind`:
- *   finding  the contributor fixes it and pushes again;
- *   review   a person approves (or asks for a fix); the contributor can often avoid it;
- *   setup    the gate's configuration for this repository (itm8 or the customer admin);
- *   addon    the AI review did not complete: it runs in the customer's own Azure, through the AI
- *            review add-on, so the customer admin checks the add-on there (not an itm8 problem);
- *   outage   the gate itself did not work: an itm8 problem, not the change;
- *   rerun    a check did not finish: run it again.
- */
 const KINDS = {
   'tool-not-run': { kind: 'outage' },
   'changes-unreadable': { kind: 'outage' },
@@ -93,7 +78,6 @@ const KINDS = {
 
 const kindOf = (r) => KINDS[r.id]?.kind ?? (r.action === 'fail' ? 'finding' : 'review');
 
-/** Who clears a needs-person verdict: the ruleset's bypass actor (scripts/setup-repo.mjs). */
 function reviewer(record) {
   const type = record.context?.ownerType;
   if (type === 'User') return { name: 'the repository admin', short: 'The repository admin' };
@@ -101,7 +85,6 @@ function reviewer(record) {
   return { name: 'a reviewer', short: 'A reviewer', detail: 'on an organization repository the itm8 review team, on a personal one the repository admin' };
 }
 
-/** The verdict in one sentence: the main reason, and what happens next. */
 function lead(record, groups) {
   const { verdict, reasons, enforced } = record;
   if (verdict === 'pass') return 'This change can be merged.';
@@ -134,7 +117,6 @@ function group(reasons) {
   return groups;
 }
 
-/** "Who acts": one line per party that has something to do. */
 function whoActs(record, groups) {
   const lines = [];
   const { enforced } = record;
@@ -164,7 +146,6 @@ function whoActs(record, groups) {
   return lines;
 }
 
-/** Plain steps, and a prompt for an AI tool, built from fixed text and places only. */
 function fixIt(record, groups) {
   const actionable = [...groups.finding, ...groups.rerun, ...groups.review].filter((r) => KINDS[r.id]?.fix);
   if (!actionable.length) return [];
@@ -191,10 +172,6 @@ function fixIt(record, groups) {
   return lines;
 }
 
-/**
- * @param {object} record  the verdict record (verdict.mjs)
- * @param {{comment?: boolean}} [opts]  comment: the shorter text for the pull request comment
- */
 export function summary(record, { comment = false } = {}) {
   const { verdict, reasons, counts, findings, zone, level, enforced, versions } = record;
   const groups = group(reasons);
@@ -251,14 +228,12 @@ function findingList(findings, max) {
   return lines;
 }
 
-/** The note on a verdict reused from the pull request's gate run. */
 function reusedNote(reused) {
   const pr = reused.pullRequest ? `pull request #${reused.pullRequest}` : 'the pull request';
   const run = reused.runUrl ? `[run ${reused.runId}](${reused.runUrl})` : `run ${reused.runId}`;
   return `_Verdict reused: the gate already judged exactly this change (tree \`${short(reused.tree)}\` on \`${short(reused.baseTree)}\`) for ${pr}, in ${run}. Nothing ran again: this is the result the pull request got._`;
 }
 
-/** The text for a gate that produced no verdict at all (gate.yml writes it when the engine did not run). */
 export function outageText(runUrl) {
   return [
     '## aifactory gate: needs-person',
@@ -272,13 +247,11 @@ export function outageText(runUrl) {
   ].join('\n');
 }
 
-/** "`a.ts:3`, `b.ts:9`" (or without code marks for the prompt). */
 function list(where = [], code = true) {
   if (!where.length) return code ? 'the places listed under Details' : 'the places the gate lists';
   return where.map((w) => (code ? `\`${w}\`` : w)).join(', ');
 }
 
-/** AI findings at the reason's places, with the fixed meaning of their rule (never model text). */
 function aiPlaces(reason, findings) {
   const at = new Set(reason.where ?? []);
   const lines = findings

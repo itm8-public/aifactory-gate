@@ -1,7 +1,3 @@
-# The aifactory gate, called from each customer repository (templates/aifactory-gate.yml).
-# Runs the project's tests in a job of their own, then the engine image (scanners, verdict policy,
-# summary) in the verdict job, on a runner that never ran repository code.
-# The required check in the customer's ruleset is "gate / verdict".
 name: aifactory gate
 
 on:
@@ -59,24 +55,10 @@ on:
         type: string
         default: ''
 
-
-# No workflow-wide permissions on purpose. The tests job is the only job that runs repository code
-# (the project's test command): it gets contents: read and nothing else. The verdict job sets its
-# own (contents: read, id-token: write) and runs only the pinned engine image, on a fresh checkout.
-# The reuse and comment jobs run no repository code (only the pinned engine image, or gh with the
-# job's own token), so they use what the caller grants: actions: read lets a push to main reuse the
-# pull request's verdict, and pull-requests: write lets the gate post its result on the pull
-# request. A caller that grants neither gets the gate as before. Asking for them here would stop
-# every caller that does not.
 env:
-  # The release workflow replaces this with the digest of the image built from the same commit.
   GATE_IMAGE: ghcr.io/itm8-public/aifactory-review:0.1.0
 
 jobs:
-  # A push whose change a pull request's gate run already judged (the same tree on the same base
-  # tree, the same gate commit, the same caller inputs) takes that verdict: same change, same verdict,
-  # and neither the tests nor the AI review run twice. Without actions: read, or without such a run,
-  # the tests and the verdict job run in full.
   reuse:
     name: reuse
     if: ${{ github.event_name == 'push' }}
@@ -100,8 +82,6 @@ jobs:
             echo "candidate=$(gzip -9c "$RUNNER_TEMP/reuse/reuse-candidate.json" | base64 -w0)" >> "$GITHUB_OUTPUT"
           fi
 
-      # The check the verdict job makes before it takes the verdict, made here first so that the
-      # tests job knows whether to run. The checkout is only read, by the engine image.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: ${{ steps.find.outputs.candidate != '' }}
         with:
@@ -133,13 +113,6 @@ jobs:
             0|1) echo "reused=true" >> "$GITHUB_OUTPUT" ;;
           esac
 
-  # The project's tests, in a job of their own: the only job of the gate that runs repository code.
-  # It gets contents: read and nothing else (no OIDC token), and passes the verdict job one word.
-  # The verdict job then scans a fresh checkout on another runner, so nothing a test does (change
-  # files, replace docker, rewrite the verdict file, read a token from the runner's memory with
-  # sudo) reaches what is scanned or decided. Skipped when no test command is set, and on a push
-  # that reuses the pull request's verdict. The job fails when the tests fail, so the check
-  # "gate / tests" shows it and "Re-run failed jobs" runs them again; the verdict decides as before.
   tests:
     name: tests
     needs: reuse
@@ -171,28 +144,20 @@ jobs:
   verdict:
     name: verdict
     needs: [reuse, tests]
-    # Runs whether the reuse job ran (pushes only), found a verdict or not, and whatever the tests
-    # job did: the Test outcome step turns that into what the policy reads. always(), not
-    # !cancelled(): this job waits for the tests, and a required check whose job is skipped counts
-    # as passed. A run cancelled while the tests run must still end here, in a failed check.
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
-      id-token: write # the OIDC token for the review Foundry (ai-review) and for the dashboard (dashboard-url)
+      id-token: write
     outputs:
       comment: ${{ steps.comment.outputs.text }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # Two commits: the verdict compares the merge commit (or the pushed commit) with its parent.
           fetch-depth: 2
 
-      # The engine checks the candidate against this checkout itself (tree, base tree, inputs,
-      # versions), as the reuse job did. Exit 0 or 1: reused, with that verdict. Anything else: the
-      # gate runs in full, and as the tests job was skipped for this push, its tests did not run.
       - name: Reuse the pull request's verdict
         id: reuse
         if: ${{ needs.reuse.outputs.reused == 'true' }}
@@ -222,10 +187,6 @@ jobs:
                rm -f "$RUNNER_TEMP/gate/"* ;;
           esac
 
-      # What the tests job reported, as one of five words whatever it wrote: not-configured; success
-      # only from a tests job that passed; failure from one that finished; else cancelled or skipped,
-      # which the policy reads as tests that did not run (a setup step that failed, a timeout, a
-      # push whose reuse fell through). Its output is never echoed: it comes from repository code.
       - name: Test outcome
         id: tests
         if: ${{ steps.reuse.outputs.reused != 'true' }}
@@ -243,9 +204,6 @@ jobs:
           echo "outcome=$tests" >> "$GITHUB_OUTPUT"
           echo "tests: $tests (tests job: ${JOB:-none})"
 
-      # AI review on but a value it needs left empty: no sign-in is tried (it could only fail with a
-      # generic error). The engine names the missing values instead, and the policy decides as for
-      # a review that did not complete (needs-person).
       - name: AI review values
         id: ai
         if: ${{ inputs.ai-review && steps.reuse.outputs.reused != 'true' }}
@@ -265,8 +223,6 @@ jobs:
             echo "::warning title=aifactory gate::AI review is on, but $what from the outputs of the AI review add-on in your own Azure."
           fi
 
-      # A failed sign-in does not stop the gate: the engine then records that the AI review did not
-      # complete, which the policy turns into needs-person.
       - name: Sign in to the review Foundry
         id: azure
         if: ${{ inputs.ai-review && steps.ai.outputs.missing == '' && steps.reuse.outputs.reused != 'true' }}
@@ -313,8 +269,6 @@ jobs:
             "$GATE_IMAGE" run --repo /repo --out /out --zone "$ZONE" --level "$LEVEL" --base HEAD^1 \
             --check "tests=$TESTS" --ai-review "$AI_REVIEW" --profile "$PROFILE"
 
-      # No summary means the gate itself did not work (the image, the runner, the engine): an itm8
-      # problem, said as one, with the way out for a change that cannot wait.
       - name: Summary
         if: ${{ !cancelled() }}
         env:
@@ -355,9 +309,6 @@ jobs:
           if-no-files-found: warn
           retention-days: 90
 
-      # Opt-in (dashboard-url): the outcome and the finding counts, never their text, to the
-      # customer's own dashboard, which pins this repository's GitHub token as a reporter. The
-      # dashboard takes tokens from push and workflow_dispatch runs only. It never changes the verdict.
       - name: Report to the dashboard
         if: ${{ !cancelled() && inputs.dashboard-url != '' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
         continue-on-error: true
@@ -379,8 +330,6 @@ jobs:
             -H "Authorization: Bearer $token" -H "Content-Type: application/json" -d "$body"
           echo "Reported $(jq -r .outcome <<< "$body") to the dashboard."
 
-      # The engine exits 0 for pass or an advisory level, 1 otherwise. A missing verdict never passes.
-      # always(): this job may run in a cancelled run, and must not end green with its steps skipped.
       - name: Enforce
         if: ${{ always() }}
         env:
@@ -398,10 +347,6 @@ jobs:
             exit 1
           fi
 
-  # The result as one pull request comment, updated on every run, so the contributor and their AI
-  # tool see who acts and how to fix it on the pull request itself. It needs pull-requests: write
-  # from the caller; without it, the job summary has the same text. A first comment is posted only
-  # when there is something to do; a later pass updates it.
   comment:
     name: comment
     needs: verdict

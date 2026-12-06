@@ -1,14 +1,3 @@
-// Reuse of a pull request's verdict on the push to main. When the pushed commit is exactly the change
-// a pull request's gate run already judged (the same tree on the same base tree, the same gate commit
-// and the same caller inputs), the push run takes that verdict instead of running the tests, the
-// scanners and the AI review again. Same change, same verdict, and the AI review is paid for once.
-//
-// Two halves:
-//   findReusable   in gate.yml's "reuse" job, with the job's own GITHUB_TOKEN (actions: read, given
-//                  by the caller): finds the pull request run and reads its verdict artifact. That
-//                  job runs no repository code.
-//   reuseVerdict   in the verdict job: checks the candidate against the checked-out commit itself
-//                  and writes the record. Anything that does not match means a normal run.
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
@@ -22,12 +11,10 @@ const MAX_VERDICT_BYTES = 4 * 1024 * 1024;
 const MAX_HEADS = 3;
 const MAX_RUNS = 5;
 
-/** sha256 of the caller's inputs as gate.yml passes them (toJSON(inputs)), or null without them. */
 export function inputsHash(inputs) {
   return inputs ? createHash('sha256').update(inputs).digest('hex') : null;
 }
 
-/** The change a run judges: HEAD's tree on the tree of its base (the merge base with `base`). */
 export function subjectOf(repo, base, inputs) {
   const git = (args) => execFileSync('git', ['-c', `safe.directory=${repo}`, '-C', repo, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   try {
@@ -39,7 +26,6 @@ export function subjectOf(repo, base, inputs) {
   }
 }
 
-/** The one file `name` of a zip archive (stored or deflated), at most `limit` bytes. */
 export function unzipEntry(zip, name, limit = MAX_VERDICT_BYTES) {
   let eocd = -1;
   for (let i = zip.length - 22; i >= Math.max(0, zip.length - 65557); i--) {
@@ -72,22 +58,10 @@ export function unzipEntry(zip, name, limit = MAX_VERDICT_BYTES) {
   throw new Error(`${name} is not in the archive`);
 }
 
-/** The gate.yml a run called: { ref, sha }, or undefined. */
 function gateOf(run) {
   return (run.referenced_workflows ?? []).find((w) => String(w.path).toLowerCase().startsWith(GATE_WORKFLOW));
 }
 
-/**
- * Finds the verdict a pull request run gave exactly this change.
- * @param {object} input
- * @param {(path: string) => Promise<any>} input.api      GitHub REST GET, JSON; throws { status } on errors
- * @param {(artifactId: number) => Promise<Buffer>} input.download  the artifact's zip
- * @param {string} input.repo   OWNER/NAME
- * @param {string|number} input.runId  this run
- * @param {string} input.sha    the pushed commit
- * @param {string|null} input.inputs  inputsHash of this run's caller inputs
- * @returns {Promise<{candidate?: {source: object, record: object}, reason: string}>}
- */
 export async function findReusable({ api, download, repo, runId, sha, inputs }) {
   if (!inputs) return { reason: 'the caller inputs are unknown' };
   let current;
@@ -105,15 +79,12 @@ export async function findReusable({ api, download, repo, runId, sha, inputs }) 
   const tree = commit.tree.sha;
   const baseTree = (await api(`repos/${repo}/git/commits/${commit.parents[0].sha}`)).tree.sha;
 
-  // The pull request heads this commit came from: GitHub's own link (merge, squash or rebase; needs
-  // pull-requests: read), and a merge commit's second parent.
   const heads = new Map();
   try {
     for (const pr of await api(`repos/${repo}/commits/${sha}/pulls`)) {
       if (pr.base?.repo?.full_name === repo && pr.head?.sha) heads.set(pr.head.sha, pr.number);
     }
   } catch {
-    // Without pull-requests: read only a merge commit is found.
   }
   if (commit.parents.length === 2 && !heads.has(commit.parents[1].sha)) heads.set(commit.parents[1].sha, undefined);
   if (!heads.size) return { reason: 'no pull request leads to this commit' };
@@ -144,7 +115,6 @@ export async function findReusable({ api, download, repo, runId, sha, inputs }) 
   return { reason: skipped.length ? `no pull request run judged exactly this change (${skipped.join('; ')})` : 'no completed pull request run of this workflow for that pull request' };
 }
 
-/** A reason the run cannot be reused, or { record, job }. */
 async function judgeRun({ api, download, repo, run, gate, tree, baseTree, inputs }) {
   const used = gateOf(run);
   if (!used || used.sha !== gate.sha) return 'it ran another gate version';
@@ -153,10 +123,8 @@ async function judgeRun({ api, download, repo, run, gate, tree, baseTree, inputs
   if (verdictJobs.length !== 1) return 'no single verdict job';
   const [job] = verdictJobs;
   if (!['success', 'failure'].includes(job.conclusion)) return `its verdict job ended ${job.conclusion}`;
-  // The artifact of that attempt: uploaded while its verdict job ran.
   const { artifacts = [] } = await api(`repos/${repo}/actions/runs/${run.id}/artifacts?name=${ARTIFACT}&per_page=100`);
   const from = Date.parse(job.started_at);
-  // A little slack at the end: the upload's time and the job's end are stamped separately.
   const to = Date.parse(job.completed_at) + 30_000;
   const artifact = artifacts
     .filter((a) => a.name === ARTIFACT && !a.expired && Date.parse(a.created_at) >= from && Date.parse(a.created_at) <= to)
@@ -171,18 +139,12 @@ async function judgeRun({ api, download, repo, run, gate, tree, baseTree, inputs
   const s = record.subject;
   if (!s?.tree || s.tree !== tree || s.baseTree !== baseTree) return 'it judged another change';
   if (s.inputs !== inputs) return 'its caller inputs differ';
-  // The job's own outcome is GitHub's record, set from the engine's exit code: a verdict file that
-  // says otherwise is not trusted.
   const blocking = record.enforced === true && record.verdict !== 'pass';
   if (!['pass', 'fail', 'needs-person'].includes(record.verdict) || typeof record.enforced !== 'boolean') return 'its verdict file is incomplete';
   if ((blocking ? 'failure' : 'success') !== job.conclusion) return `its verdict file (${record.verdict}) does not match its verdict job (${job.conclusion})`;
   return { record, job: { id: job.id, conclusion: job.conclusion } };
 }
 
-/**
- * Checks a candidate against the checked-out commit and this run's settings, and writes the reused
- * record (verdict.json, summary.md, comment.md). Returns { record } or { problem }.
- */
 export function reuseVerdict({ candidate, subject, zone, level, profile, aiReview, versions, promptVersion, context, out }) {
   const { record, source } = candidate ?? {};
   const s = record?.subject;
@@ -219,7 +181,6 @@ export function reuseVerdict({ candidate, subject, zone, level, profile, aiRevie
   return { record: next };
 }
 
-/** GitHub REST for findReusable, with the job's token. The artifact redirect is followed without it. */
 export function githubApi({ token, repo, apiUrl = 'https://api.github.com', fetchImpl = fetch }) {
   const headers = { accept: 'application/vnd.github+json', authorization: `Bearer ${token}`, 'x-github-api-version': '2022-11-28' };
   const api = async (p) => {

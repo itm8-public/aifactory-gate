@@ -1,12 +1,3 @@
-// Release helper. `pin` writes the published image digest into the reusable workflow, so a release
-// tag always runs exactly the image built from it. `promote` moves the stable channel (@v0) to a
-// release that is on the prerelease channel (@v0-next) and has a green canary on the same commit.
-//   node scripts/release.mjs pin ghcr.io/OWNER/aifactory-review@sha256:...
-//   node scripts/release.mjs check VERSION      (fails unless VERSION matches package.json)
-//   node scripts/release.mjs promote VERSION [--apply]
-// `promote` needs the GitHub CLI signed in as a repository admin (the release-tags ruleset lets only
-// admins move v* tags). It is a dry run until --apply. It checks the canary; the 48-hour soak on
-// itm8's own repositories is a person's judgement, and it only reminds you of it.
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -18,7 +9,6 @@ const IMAGE_LINE = /^(\s*GATE_IMAGE:\s*)\S+.*$/m;
 const DIGEST_REF = /^ghcr\.io\/[a-z0-9-]+\/aifactory-review@sha256:[0-9a-f]{64}$/;
 
 export const GATE_REPO = 'itm8-public/aifactory-gate';
-// The commit status scripts/canary.mjs records on the gate commit it ran.
 export const CANARY_CONTEXT = 'aifactory/canary';
 export const SOAK_HOURS = 48;
 
@@ -28,7 +18,6 @@ export function pinImage(workflow, ref) {
   return workflow.replace(IMAGE_LINE, `$1${ref}`);
 }
 
-/** The digest reference gate.yml runs, or null when GATE_IMAGE is not pinned to a digest (main). */
 export function pinnedImage(workflow) {
   const ref = workflow.match(IMAGE_LINE)?.[0].replace(/^\s*GATE_IMAGE:\s*/, '').replace(/\s+#.*$/, '').trim();
   return ref && DIGEST_REF.test(ref) ? ref : null;
@@ -41,17 +30,11 @@ export function checkVersion(version, pkgVersion) {
   return { version: v, ...channels(v) };
 }
 
-/** `major` is the stable channel (@v0); `next` is the prerelease channel (@v0-next) a release publishes to first. */
 export function channels(version) {
   const major = `v${String(version).replace(/^v/, '').split('.')[0]}`;
   return { major, next: `${major}-next` };
 }
 
-/**
- * Whether VERSION may move to the stable channel: its tag is the commit on the prerelease channel,
- * and the canary recorded success on that commit. `canary` is the aifactory/canary status from
- * GitHub's combined status of the commit (undefined when there is none).
- */
 export function promotionCheck({ version, tagSha, nextSha, stableSha, canary, now = new Date() }) {
   const { major, next } = channels(version);
   const problems = [];
@@ -78,7 +61,6 @@ function realGh(args, input) {
 
 const notFound = (err) => /HTTP 404|Not Found/i.test(`${err.stderr ?? ''}${err.stdout ?? ''}${err.message ?? ''}`);
 
-/** The commit a tag points at (peeling an annotated tag), or null when there is no such tag. */
 export function tagCommit(gh, repo, tag) {
   let obj;
   try {

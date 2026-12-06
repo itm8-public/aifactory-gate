@@ -1,10 +1,8 @@
-// The change under review, as patches per file, with limits so a large change cannot flood a model.
 import { execFileSync } from 'node:child_process';
 
 export const LIMITS = { totalChars: 80_000, fileChars: 12_000, context: 5 };
 const SKIP = /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|uv\.lock|poetry\.lock)$|\.(min\.js|map|svg|png|jpe?g|gif|ico|woff2?|pdf|zip)$/i;
 
-/** Splits `git diff` output into { path, patch } per file. */
 export function splitDiff(text) {
   const files = [];
   for (const chunk of text.split(/^diff --git /m).slice(1)) {
@@ -15,7 +13,6 @@ export function splitDiff(text) {
   return files;
 }
 
-/** Applies the limits: lock files and binaries out, long patches cut, total capped. */
 export function limitDiff(files, limits = LIMITS) {
   const kept = [];
   let total = 0;

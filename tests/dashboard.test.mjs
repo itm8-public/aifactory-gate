@@ -1,4 +1,3 @@
-// The check report for the customer's own dashboard (dashboard-url): outcome and counts only.
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';

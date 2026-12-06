@@ -1,24 +1,4 @@
 #!/usr/bin/env node
-// aifactory-review: the gate's review engine.
-//   aifactory-review scan    --repo DIR --out DIR
-//   aifactory-review verdict --repo DIR --out DIR --zone green|yellow|red --level 1|2|3 [--base REF]
-//                            [--check name=outcome ...] [--ai-review on|off] [--profile solo]
-//   aifactory-review run     (scan, then verdict; same options)
-//   aifactory-review find-reusable --out DIR
-//                            (the push to main: finds the pull request run that judged exactly this
-//                            change and writes DIR/reuse-candidate.json; always exits 0)
-//   aifactory-review reuse   --repo DIR --out DIR --from FILE (and the verdict options)
-//                            (takes that verdict if it matches this commit; exit 3 when it does not)
-//   aifactory-review dashboard-check --out DIR --sha COMMIT [--app SOLUTION]
-//                            (prints the counts-only check report for the customer's dashboard from
-//                            DIR/verdict.json; outcome error when there is none)
-// The AI review reads AIFACTORY_MODEL_ENDPOINT and AIFACTORY_MODEL_TOKEN (an Entra token), and
-// AIFACTORY_AI_REVIEW_MISSING: the caller inputs gate.yml found empty (comma-separated).
-// AIFACTORY_INPUTS (the caller's inputs as JSON) identifies the settings a verdict was made with;
-// AIFACTORY_OWNER_TYPE (Organization or User) and AIFACTORY_RUN_URL go into the summary.
-// find-reusable reads GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_SHA, GITHUB_API_URL and GH_TOKEN.
-// Exit code: 0 when the verdict is pass or the level is advisory (1); 1 otherwise; 2 on a usage
-// error; 3 when reuse finds the candidate does not match.
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -67,7 +47,6 @@ export function parseArgs(argv) {
   return opts;
 }
 
-/** Rule ids of the scanner rule pack, so the AI review can name them too. */
 export function scannerRuleIds(rulesDir) {
   if (!existsSync(rulesDir)) return [];
   return readdirSync(rulesDir)
@@ -75,7 +54,6 @@ export function scannerRuleIds(rulesDir) {
     .flatMap((f) => [...readFileSync(path.join(rulesDir, f), 'utf8').matchAll(/^\s*- id:\s*([\w-]+)/gm)].map((m) => m[1]));
 }
 
-/** Reads a file of the checked-out repository; never outside it. */
 export function repoReader(repo) {
   const base = realpathSync(repo);
   return (rel) => {
@@ -101,10 +79,6 @@ function versions(policy) {
   return { engine: pkg.version, policy: policy.version, tools };
 }
 
-/**
- * The AI review inputs the caller left empty: those gate.yml lists, plus the endpoint when the engine
- * itself sees none. With any missing, the review is not tried and the verdict names them.
- */
 export function missingAiValues(env) {
   const listed = (env.AIFACTORY_AI_REVIEW_MISSING ?? '').split(/[\s,]+/).filter(Boolean);
   if (!(env.AIFACTORY_MODEL_ENDPOINT ?? '').trim() && !listed.includes('review-endpoint')) listed.unshift('review-endpoint');
@@ -127,14 +101,12 @@ async function aiReview(opts, models, complete) {
   }
 }
 
-/** Owner type and run link for the summary, from gate.yml. Anything else is left out. */
 export function runContext(env) {
   const ownerType = ['Organization', 'User'].includes(env.AIFACTORY_OWNER_TYPE) ? env.AIFACTORY_OWNER_TYPE : undefined;
   const runUrl = /^https:\/\/[\w.-]+\/[\w.-]+\/[\w.-]+\/actions\/runs\/\d+$/.test(env.AIFACTORY_RUN_URL ?? '') ? env.AIFACTORY_RUN_URL : undefined;
   return { ...(ownerType ? { ownerType } : {}), ...(runUrl ? { runUrl } : {}) };
 }
 
-/** The push run's search for a pull request verdict. Never fails the job: no candidate means a full run. */
 export async function findCommand(opts, env, { out = (s) => process.stdout.write(`${s}\n`), fetchImpl } = {}) {
   try {
     const repo = env.GITHUB_REPOSITORY;
@@ -148,7 +120,6 @@ export async function findCommand(opts, env, { out = (s) => process.stdout.write
   return 0;
 }
 
-/** The dashboard's check report on stdout. A missing or unreadable verdict reports outcome error. */
 export function dashboardCommand(opts, { out = (s) => process.stdout.write(`${s}\n`) } = {}) {
   let record = null;
   try {
@@ -165,7 +136,6 @@ function loadPolicy(opts) {
   return JSON.parse(readFileSync(policyPath, 'utf8'));
 }
 
-/** The reuse command: the candidate's verdict when it matches this commit, else exit 3. */
 function reuseCommand(opts, env, models) {
   const policy = loadPolicy(opts);
   let candidate;

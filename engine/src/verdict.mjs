@@ -1,4 +1,3 @@
-// Reads the results folder, applies the policy and writes verdict.json and summary.md.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -7,7 +6,6 @@ import { countBySeverity, decide } from './policy.mjs';
 import { summary } from './report.mjs';
 import { subjectOf } from './reuse.mjs';
 
-/** Paths changed between the merge base of `base` and HEAD, or null when git cannot tell. */
 export function changedFiles(repo, base) {
   const git = (args) =>
     execFileSync('git', ['-c', `safe.directory=${repo}`, '-C', repo, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
@@ -19,7 +17,6 @@ export function changedFiles(repo, base) {
   }
 }
 
-/** Findings and tool states from the results folder. A missing or unreadable file means the tool did not run. */
 export function readResults(results) {
   const toolsFile = path.join(results, 'tools.json');
   const recorded = existsSync(toolsFile) ? JSON.parse(readFileSync(toolsFile, 'utf8')) : {};
@@ -45,16 +42,8 @@ export function readResults(results) {
   return { tools, findings };
 }
 
-/**
- * Applies the policy and writes verdict.json, summary.md and comment.md (the pull request comment).
- * `ai` is the AI review's outcome when it was requested: { requested, findings, state, error, missing }.
- * `explain` (optional) turns the record into plain words; its failure only drops the explanation.
- * `subject` is the change judged (reuse.mjs subjectOf; read from git when not given), `inputs` the
- * caller's inputs as gate.yml passes them, `context` { ownerType, runUrl } for the summary.
- */
 export async function buildVerdict({ repo, results, zone, level, base, checks, policy, versions, files, ai = { requested: false }, explain, profile = '', inputs, subject, context = {} }) {
   const { tools } = readResults(results);
-  // Scanners report paths as they saw them (/repo/src/a.ts in the image); show them repository-relative.
   const prefix = `${repo.replace(/[\\/]+$/, '')}/`;
   const scanned = readResults(results).findings.map((f) => (f.file.startsWith(prefix) ? { ...f, file: f.file.slice(prefix.length) } : f));
   const findings = [...scanned, ...(ai.findings ?? [])];
@@ -75,7 +64,6 @@ export async function buildVerdict({ repo, results, zone, level, base, checks, p
     changedFiles: changed === null ? null : changed.length,
     findings,
     versions,
-    // What was judged: a push to main with exactly this change can reuse the verdict (reuse.mjs).
     subject: subject !== undefined ? subject : subjectOf(repo, base, inputs),
     context,
     decidedAt: new Date().toISOString(),

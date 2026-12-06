@@ -1,6 +1,4 @@
 # syntax=docker/dockerfile:1
-# The aifactory-review engine image: Node, the engine, the policy, the rule pack and three scanners.
-# Every version and checksum comes from pins.json through scripts/build-image.mjs; nothing floats.
 ARG PIN_BASE_IMAGE
 FROM ${PIN_BASE_IMAGE}
 
@@ -27,7 +25,6 @@ RUN curl -fsSLo /usr/local/bin/osv-scanner "https://github.com/google/osv-scanne
  && echo "${PIN_OSV_SCANNER_SHA256}  /usr/local/bin/osv-scanner" | sha256sum -c - \
  && chmod 0755 /usr/local/bin/osv-scanner
 
-# The engine. Root-owned and read-only; it runs as the unprivileged "node" user from the base image.
 COPY package.json pins.json /opt/aifactory/
 COPY engine/ /opt/aifactory/engine/
 COPY policy/ /opt/aifactory/policy/
