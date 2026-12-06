@@ -1,4 +1,3 @@
-// The summary and the pull request comment: who acts, why, and how to fix it.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -9,7 +8,6 @@ import { AI_REVIEW_DOC, BYPASS_DOC, COMMENT_MARKER, outageText, summary } from '
 const policy = JSON.parse(readFileSync(new URL('../policy/policy.v1.json', import.meta.url), 'utf8'));
 const ran = { gitleaks: { ran: true }, opengrep: { ran: true }, 'osv-scanner': { ran: true } };
 
-/** A record as buildVerdict makes it, from facts through the real policy. */
 function recordOf({ zone = 'green', level = 2, files = ['src/App.tsx'], checks = { tests: 'success' }, tools = ran, findings = [], aiReview, context = { ownerType: 'Organization' } } = {}) {
   const { verdict, reasons } = decide({ policy, zone, files, checks, tools, findings, aiReview });
   return {
@@ -111,13 +109,11 @@ test('an AI review that did not complete: the customer admin checks the add-on i
   const doc = readFileSync(new URL('../docs/ai-review-onboarding.md', import.meta.url), 'utf8');
   assert.match(doc, /^## When the summary says the AI review needs a person$/m, 'the link has a target');
 
-  // Next to a scanner that did not run, both parties are named; the add-on leads.
   const both = summary(recordOf({ tools: { ...ran, opengrep: { ran: false, error: 'exit 2' } }, aiReview: { requested: true, error: 'timeout' } }));
   assert.match(both, /\*\*Needs a person: The AI review did not complete \(timeout\) \(and 1 more below\)\.\*\* Nothing in your change causes this: the AI review runs in your own Azure\./);
   assert.match(section(both, 'Who acts'), /- \*\*The customer admin:\*\* The AI review did not complete \(timeout\)\./);
   assert.match(section(both, 'Who acts'), /- \*\*itm8:\*\* the gate itself did not work \(opengrep did not produce a result \(exit 2\)\)/);
 
-  // Level 1: the same wording, and it says that nothing blocks.
   assert.match(summary(recordOf({ level: 1, aiReview: { requested: true, error: 'timeout' } })), /then run the job again\. Level 1 is advice: this result does not block the merge\./);
 });
 

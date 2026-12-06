@@ -1,5 +1,3 @@
-// Builds the engine image with every pin from pins.json as a build argument.
-//   node scripts/build-image.mjs [tag]     (default tag: aifactory-review:local)
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';

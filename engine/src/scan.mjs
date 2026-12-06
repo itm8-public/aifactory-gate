@@ -1,25 +1,13 @@
-// Runs the scanners inside the engine image and writes their raw output to the results folder.
-// Each tool's state goes to tools.json; a tool that fails to run is recorded, never hidden.
 import { spawnSync } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 const RULES_DIR = process.env.AIFACTORY_RULES_DIR ?? '/opt/aifactory/rules/opengrep';
 
-// A scanner can fail to start or crash for transient reasons (a cold image pull, a dropped
-// network call to osv.dev). Give it a few attempts before recording it as not-run. Findings never
-// cause a non-ok exit for these tools (gitleaks runs with --exit-code 0; osv's "found" codes are
-// in `ok`), so a real finding, secret hit or failed test is never retried or suppressed — only a
-// process/exec error or an exit code outside `ok` is. A tool that still fails ends exactly as
-// before: { ran: false } -> missingTool -> needs-person.
-export const MAX_ATTEMPTS = 3; // the first run plus up to two retries
-const BACKOFF_MS = [500, 1500]; // waited before retry 1 and retry 2
+export const MAX_ATTEMPTS = 3;
+const BACKOFF_MS = [500, 1500];
 
-/** The commands, as data, so tests can check them without running anything. */
 export function scannerCommands({ repo, out, rulesDir = RULES_DIR }) {
-  // The checkout is mounted from the runner and owned by another uid than `node`. opengrep 2.x lists
-  // files with `git ls-files`, which refuses such a repo ("dubious ownership") unless it is a
-  // safe.directory — the same trust the engine's own git calls get with `-c safe.directory=`.
   const env = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'safe.directory', GIT_CONFIG_VALUE_0: repo };
   return {
     gitleaks: {
@@ -34,7 +22,6 @@ export function scannerCommands({ repo, out, rulesDir = RULES_DIR }) {
       args: ['scan', '--config', rulesDir, '--sarif', '--output', path.join(out, 'opengrep.sarif'), '--quiet', repo],
       ok: [0],
     },
-    // 0: no vulnerabilities, 1: vulnerabilities found, 128: no package manifests to scan.
     'osv-scanner': {
       cmd: 'osv-scanner',
       env,
@@ -45,25 +32,15 @@ export function scannerCommands({ repo, out, rulesDir = RULES_DIR }) {
   };
 }
 
-/** Synchronous sleep, so runScanners stays synchronous and its caller is unchanged. */
 function sleep(ms) {
   if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
-/** Spawns one scanner once and reduces the result to { status, error, stderr }. */
 function runOnce(c) {
   const r = spawnSync(c.cmd, c.args, { encoding: 'utf8', env: { ...process.env, HOME: '/tmp', ...c.env }, timeout: 10 * 60 * 1000 });
   return { status: r.status, error: r.error, stderr: r.stderr };
 }
 
-/**
- * Runs one scanner, retrying only a transient/process failure (a spawn error, or an exit code
- * outside `ok`) up to a small fixed number of attempts. Returns { ran: true, status } on success
- * or { ran: false, error, stderr } after the last failed attempt. Deterministic given a
- * deterministic `run`: a tool that always succeeds returns on the first attempt; one that always
- * fails returns not-run after every attempt, exactly as the single-attempt version did.
- * `run` and `sleep` are injectable so the retry path can be unit-tested without spawning anything.
- */
 export function runScanner(c, { run = runOnce, attempts = MAX_ATTEMPTS, sleep: wait = sleep } = {}) {
   let last;
   for (let attempt = 1; attempt <= attempts; attempt++) {

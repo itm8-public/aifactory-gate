@@ -1,50 +1,3 @@
-// Sets up a customer repository for the gate at responsibility level 2: a ruleset on the default
-// branch and the dev and prod environments, and one pull request that makes every AI coding tool
-// follow the same rules (AGENTS.md and thin adapters for Claude and GitHub Copilot). With --ai-review
-// it also turns the AI review on in the repository's caller workflow. Dry run by default: it prints
-// every GitHub API call.
-//
-//   node scripts/setup-repo.mjs --repo OWNER/NAME [--team SLUG | --reviewer LOGIN] [--profile solo] [--tools claude,copilot] [--apply]
-//   node scripts/setup-repo.mjs --repo OWNER/NAME --tools claude,copilot [--apply]
-//   node scripts/setup-repo.mjs --repo OWNER/NAME [--team SLUG | --reviewer LOGIN] --ai-review
-//        --review-endpoint URL --azure-client-id GUID --azure-tenant-id GUID [--review-token-scope SCOPE] [--apply]
-//   node scripts/setup-repo.mjs --repo OWNER/NAME --print-oidc
-//
-// --team      the itm8 review team in the repository's organization (required reviewer on prod,
-//             and the ruleset's bypass actor for needs-person verdicts)
-// --reviewer  a user account as prod reviewer, for repositories owned by a person (no teams there;
-//             repository admins are then the bypass actor)
-// --profile   'solo' sets up a self-service customer with no second reviewer: the ruleset does not
-//             require a code-owner review (there is no one to give it), so the customer merges their
-//             own change once the gate check is green. Pair it with profile: solo in the caller so
-//             the gate self-serves green-zone CI/infra; the gate still blocks (and only itm8 / the
-//             repo admin can bypass) for secrets, the red zone, confirmed critical/high findings and
-//             yellow/red-zone infra. Omit it for the standard, code-owner-reviewed setup.
-// --ai-review turns the optional AI review on in .github/workflows/aifactory-gate.yml. It runs in
-//             the customer's own Azure: deploy the itm8 "AI review" add-on from the Wizard there
-//             first (no git connection needed), and pass its three outputs as --review-endpoint,
-//             --azure-client-id and --azure-tenant-id. Without the AI review the gate runs its
-//             deterministic checks as before; a repository can get it at any time later.
-//             It opens a pull request with the change, and refuses empty or malformed values, so a
-//             caller never gets ai-review: true without them. The same change grants the optional
-//             actions: read and pull-requests: write where the caller does not name them yet (a
-//             caller without them is not refused). With --team or --reviewer the same run
-//             also sets up the ruleset; without them it only opens the pull request (write access
-//             is then enough).
-// --review-token-scope  defaults to https://cognitiveservices.azure.com/.default (an account
-//             endpoint); a Foundry project endpoint (…/api/projects/NAME) needs https://ai.azure.com/.default.
-// --tools     which AI tool adapters to add next to AGENTS.md, which is always added: 'claude'
-//             (.claude/settings.json with the itm8 plugin, and a CLAUDE.md that imports AGENTS.md),
-//             'copilot' (.github/copilot-instructions.md), both (the default) or 'none' (AGENTS.md
-//             only). Lovable and Cursor need no file. Part of every run with --team or --reviewer;
-//             given alone it adds only these files. It opens one pull request on the branch
-//             aifactory/ai-tools and never overwrites a file that is already there: .claude/settings.json
-//             is merged, every other existing file is kept, and the output says what was kept.
-// --print-oidc prints the repository's GitHub OIDC subject prefix, which the AI review add-on needs
-//             for each repository: its managed identity gets the federated credentials
-//             PREFIX:pull_request and PREFIX:ref:refs/heads/main. It only reads.
-// Needs the GitHub CLI signed in: admin rights on the repository for the ruleset and environments;
-// write access and the token's workflow scope for --ai-review; write access for --tools.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -83,8 +36,6 @@ export function parseArgs(argv) {
     else if (a === '--print-oidc') opts.printOidc = true;
     else if (VALUE_OPTIONS.includes(a) && argv[i + 1]) opts[a.slice(2)] = argv[++i];
     else if (AI_OPTIONS.includes(a)) {
-      // An empty or absent value is kept as '' and refused below with the plain reason, so a command
-      // generated with a blank never turns the review on half-wired.
       const next = argv[i + 1];
       ai[a.slice(2)] = next === undefined || next.startsWith('--') ? '' : argv[++i];
     } else throw new Error(`unknown or incomplete option "${a}"`);
@@ -111,7 +62,6 @@ export function parseArgs(argv) {
   return opts;
 }
 
-/** `--tools claude,copilot`: the adapters to add. 'none' means AGENTS.md only. */
 export function parseTools(value) {
   const names = String(value).split(',').map((n) => n.trim().toLowerCase()).filter(Boolean);
   const unknown = names.filter((n) => n !== 'none' && !TOOL_NAMES.includes(n));
@@ -123,10 +73,6 @@ export function parseTools(value) {
   return TOOL_NAMES.filter((n) => names.includes(n));
 }
 
-/**
- * The AI review values, checked. Returns { endpoint, clientId, tenantId, scope } or throws one error
- * that lists every problem in plain words. Nothing is changed when it throws.
- */
 export function checkAiReview(values) {
   const endpoint = (values['review-endpoint'] ?? '').trim();
   const clientId = (values['azure-client-id'] ?? '').trim();
@@ -191,20 +137,11 @@ export function checkAiReview(values) {
   return { endpoint: origin + projectPath, clientId: clientId.toLowerCase(), tenantId: tenantId.toLowerCase(), scope };
 }
 
-/**
- * The API calls, as data. `reviewer` is { type: 'Team' | 'User', id }.
- * `existingRulesetId` updates the ruleset of the same name instead of creating a second one.
- */
 export function plan({ repo, reviewer, existingRulesetId, profile }) {
   const bypass =
     reviewer.type === 'Team'
       ? { actor_id: reviewer.id, actor_type: 'Team', bypass_mode: 'pull_request' }
       : { actor_id: REPOSITORY_ADMIN_ROLE_ID, actor_type: 'RepositoryRole', bypass_mode: 'pull_request' };
-  // A solo customer has no second person to review a pull request, so the ruleset cannot require a
-  // code-owner review (GitHub never lets an author approve their own PR). Merge safety for solo rests
-  // on the gate check instead: with profile: solo the gate self-serves only green-zone CI/infra, while
-  // secrets, the red zone, confirmed critical/high findings and yellow/red infra still make the check
-  // fail, and only the bypass actor above (the itm8 team, or the repo admin) can override that.
   const requireCodeOwnerReview = profile !== 'solo';
   const ruleset = {
     name: RULESET_NAME,
@@ -255,23 +192,17 @@ const GATE_USES = /^\s*uses:\s*['"]?[\w.-]+\/aifactory-gate\/\.github\/workflows
 const indent = (l) => l.match(/^ */)[0].length;
 const content = (l) => l.trim() !== '' && !l.trim().startsWith('#');
 
-/**
- * The permissions gate 0.5.0 can use besides contents: read and id-token: write, as in
- * templates/aifactory-gate.yml. Both are optional: without them the gate works as before.
- */
 export const OPTIONAL_PERMISSIONS = [
   ['actions', 'read', "a push to main reuses the pull request's verdict"],
   ['pull-requests', 'write', 'the gate posts its result as one pull request comment'],
 ];
 
-/** Where the gate job is: the uses: line, its indentation, and the job's lines [start, end). */
 function gateJob(lines, byHand) {
   const uses = lines.flatMap((l, i) => (GATE_USES.test(l) ? [i] : []));
   if (!uses.length) throw new Error(`${CALLER_PATH} does not call the aifactory gate (no "uses: itm8-public/aifactory-gate/.github/workflows/gate.yml@…" line)`);
   if (uses.length > 1) throw new Error(`${CALLER_PATH} calls the aifactory gate more than once; ${byHand}`);
   const u = uses[0];
   const jobIndent = indent(lines[u]);
-  // The gate job's keys share the uses: line's indentation; the job ends at a line indented less.
   let start = u;
   while (start > 0 && !(content(lines[start - 1]) && indent(lines[start - 1]) < jobIndent)) start--;
   let end = u + 1;
@@ -279,11 +210,6 @@ function gateJob(lines, byHand) {
   return { u, jobIndent, start, end };
 }
 
-/**
- * Adds the optional permissions the caller does not name yet to the permissions block that the gate
- * job gets: the job's own, or else the workflow's. A permission it already names keeps its value, and
- * a block it cannot extend safely (write-all, read-all, {} or no block) stays as it is.
- */
 function addOptionalPermissions(lines, { start, end, jobIndent }) {
   let at = -1;
   for (let i = start; i < end && at < 0; i++) if (indent(lines[i]) === jobIndent && /^\s*permissions\s*:/.test(lines[i])) at = i;
@@ -299,14 +225,6 @@ function addOptionalPermissions(lines, { start, end, jobIndent }) {
   return out;
 }
 
-/**
- * The caller workflow with the AI review turned on: sets ai-review, review-endpoint, azure-client-id,
- * azure-tenant-id and review-token-scope in the gate job's `with:` block, replacing a value that is
- * there and adding one that is not. It also grants the OPTIONAL_PERMISSIONS the caller does not name
- * yet. Everything else in the file, comments included, stays as it was. Throws a plain-language error
- * when the file is not a caller it can safely change; a caller without the optional permissions is not
- * refused.
- */
 export function setAiReview(text, { endpoint, clientId, tenantId, scope }) {
   const eol = text.includes('\r\n') ? '\r\n' : '\n';
   const lines = text.split(/\r?\n/);
@@ -351,14 +269,12 @@ export function setAiReview(text, { endpoint, clientId, tenantId, scope }) {
     lastAi = Math.max(lastAi, at);
   }
   if (absent.length) {
-    // After the last AI review key already there, or else after the last line of the block.
     const after = lastAi >= 0 ? lastAi : block[block.length - 1];
     out.splice(after + 1, 0, ...absent);
   }
   return addOptionalPermissions(out, gateJob(out, byHand)).join(eol);
 }
 
-/** The writes that turn the AI review on: a branch from the default branch, the file, a pull request. */
 export function aiReviewCalls({ repo, defaultBranch, baseSha, branchExists, fileSha, content }) {
   return [
     branchExists
@@ -401,12 +317,6 @@ const TEMPLATE_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..
 const readTemplate = (name) => readFileSync(path.join(TEMPLATE_DIR, name), 'utf8');
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
-/**
- * Adds the itm8 marketplace and plugin to an existing .claude/settings.json (already parsed) and
- * changes nothing else. A key that is already there is never changed: when it holds another value it
- * is reported as kept. Returns { settings, added, kept }; throws when the file is not a shape it can
- * merge into.
- */
 export function mergeClaudeSettings(current, wanted = JSON.parse(readTemplate('claude-settings.template.json'))) {
   if (!isObject(current)) throw new Error('its top level is not a JSON object');
   const settings = structuredClone(current);
@@ -430,12 +340,6 @@ export function mergeClaudeSettings(current, wanted = JSON.parse(readTemplate('c
 const importsAgents = (text) => /(^|\s)@AGENTS\.md\b/.test(text);
 const mentionsAgents = (text) => /AGENTS\.md/.test(text);
 
-/**
- * What the AI tool pull request adds, and what it keeps. `tools` is a list of 'claude' and 'copilot'
- * (AGENTS.md is always part of it). `existing` maps a path to { text, sha } for each file that is
- * already on the default branch. Nothing that exists is overwritten: .claude/settings.json is merged,
- * every other file is kept. Returns { files: [{ path, what, content, sha? }], kept: [{ path, why }] }.
- */
 export function toolFilesPlan({ tools, existing }) {
   const files = [];
   const kept = [];
@@ -492,7 +396,6 @@ export function toolFilesPlan({ tools, existing }) {
   return { files, kept };
 }
 
-/** The writes of the AI tool pull request: a branch from the default branch, each file, a pull request. */
 export function toolFilesCalls({ repo, defaultBranch, baseSha, branchExists, files, kept }) {
   const list = (items) => items.map((i) => `- \`${i.path}\`: ${i.what ?? i.why}`);
   const underGithub = files.some((f) => f.path.startsWith('.github/'));
@@ -532,10 +435,6 @@ export function toolFilesCalls({ repo, defaultBranch, baseSha, branchExists, fil
   ];
 }
 
-/**
- * The repository's OIDC subject prefix, from GET repos/{repo}/actions/oidc/customization/sub and the
- * repository's full name (subjects are case-sensitive, so the name comes from GitHub, not the command).
- */
 export function oidcPrefix(customization, fullName) {
   if (customization.use_default === false && customization.include_claim_keys?.length) {
     throw new Error(
@@ -549,7 +448,6 @@ export function oidcPrefix(customization, fullName) {
   return `repo:${fullName}`;
 }
 
-/** Subjects the gate's OIDC token carries: pull requests, and pushes to main. The gate job has no environment. */
 export function oidcSubjects(prefix) {
   return [`${prefix}:pull_request`, `${prefix}:ref:refs/heads/main`];
 }
@@ -560,7 +458,6 @@ function realGh(args, input) {
 
 const notFound = (err) => /HTTP 404|Not Found/i.test(`${err.stderr ?? ''}${err.stdout ?? ''}${err.message ?? ''}`);
 
-/** Runs the command. `gh` and the two writers are injectable for tests. */
 export function run(argv, { gh = realGh, out = console.log, err = console.error } = {}) {
   const opts = parseArgs(argv);
   const api = (p) => JSON.parse(gh(['api', p]));
@@ -591,7 +488,6 @@ export function run(argv, { gh = realGh, out = console.log, err = console.error 
     try {
       rulesets = api(`repos/${opts.repo}/rulesets`);
     } catch (e) {
-      // Found in the first live test: GitHub answers 403 on a private repository of a free account.
       if (/upgrade to github (pro|team)|make this repository public/i.test(`${e.stderr ?? ''}${e.stdout ?? ''}`)) {
         throw new Error(
           'GitHub refuses rulesets on this private repository: its plan has none. It needs GitHub Team (organization) or Pro (personal account). Nothing was changed.',
@@ -644,8 +540,6 @@ export function run(argv, { gh = realGh, out = console.log, err = console.error 
     }
   }
 
-  // The AI tool files are part of the standard setup (a run with --team or --reviewer) and of any run
-  // that names --tools. A run that only turns the AI review on does not open a second pull request.
   const tools = opts.tools ?? (opts.team || opts.reviewer ? TOOL_NAMES : undefined);
   if (tools) {
     const defaultBranch = defaultBranchOf();

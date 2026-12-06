@@ -16,11 +16,8 @@ const goodRun = (id = 1) => ({
 });
 const job = (conclusion, steps = [{ name: 'Test outcome' }, { name: 'Scan and decide' }, { name: 'Enforce' }]) => ({ name: CHECK_NAME, conclusion, steps });
 const testsJob = (conclusion = 'success') => ({ name: TESTS_NAME, conclusion });
-// The verdict job ended `conclusion`; the tests job ran on its own and ended `tests`.
 const jobs = (conclusion, tests = 'success') => ({ job: job(conclusion), tests: testsJob(tests) });
 
-// The facts each canary branch produces in the gate, run through the real policy. If a policy or
-// reason text changes, this fails until CASES in scripts/canary.mjs is changed with it.
 const ran = { gitleaks: { ran: true }, opengrep: { ran: true }, 'osv-scanner': { ran: true } };
 const facts = {
   'canary/pass': { files: ['src/greet.mjs', 'test/greet.test.mjs'], findings: [] },
@@ -66,7 +63,6 @@ test('judge names each way a run can be wrong', () => {
   assert.deepEqual(judge(c, { run: goodRun(), ...jobs('success'), record }, gate), ['"gate / verdict" ended success, expected failure']);
   assert.deepEqual(judge(c, { run: goodRun(), job: undefined, tests: testsJob(), record }, gate), ['no "gate / verdict" check']);
   assert.deepEqual(judge(c, { run: goodRun(), ...jobs('failure'), record: undefined }, gate), ['no verdict.json']);
-  // A scanner that stops running adds a reason: a mismatch even though the verdict is the same.
   const extra = { ...record, reasons: [...record.reasons, { action: 'needs-person', text: 'osv-scanner did not produce a result (exit 1)' }] };
   assert.deepEqual(judge(c, { run: goodRun(), ...jobs('failure'), record: extra }, gate), ['unexpected reason: osv-scanner did not produce a result (exit 1)']);
   assert.deepEqual(judge(c, { run: goodRun(), ...jobs('failure'), record: { ...record, reasons: [] } }, gate), [
@@ -80,7 +76,6 @@ test('judge names each way a run can be wrong', () => {
 test('judge: the tests run in "gate / tests", never in the verdict job', () => {
   const p = kase('canary/pass');
   const record = recordFor('canary/pass');
-  // A gate that runs the tests in the verdict job again (0.5.0 and before).
   const together = job('success', [{ name: 'Tests' }, { name: 'Scan and decide' }, { name: 'Enforce' }]);
   assert.deepEqual(judge(p, { run: goodRun(), job: together, record }, gate), [
     '"gate / verdict" ran the tests itself, not in "gate / tests"',
@@ -88,7 +83,6 @@ test('judge: the tests run in "gate / tests", never in the verdict job', () => {
   ]);
   assert.deepEqual(judge(p, { run: goodRun(), ...jobs('success', 'failure'), record }, gate), ['"gate / tests" ended failure, expected success']);
   assert.deepEqual(judge(p, { run: goodRun(), ...jobs('success', 'skipped'), record }, gate), ['"gate / tests" ended skipped, expected success']);
-  // The reused push runs no tests.
   const d = kase('canary/describes-review');
   const reused = recordFor('canary/describes-review', { explanation: 'x', reused: { runId: 7 } });
   assert.deepEqual(judgeReuse(d, { run: goodRun(8), ...jobs('success', 'success'), record: reused }, gate, 7), ['"gate / tests" ended success, expected skipped']);
@@ -120,7 +114,6 @@ test('options', () => {
   assert.throws(() => parseArgs(['--apply']), /unknown option/);
 });
 
-/** A fake GitHub: the canary repository's branches, runs and verdicts, and the gate's tag. */
 function fakeGitHub({
   verdicts = {},
   variable = false,
@@ -141,11 +134,8 @@ function fakeGitHub({
   const live = CASES.filter((c) => variable || !c.needsVariable);
   const byRun = new Map(live.map((c, i) => [i + 1, c]));
   const heads = new Map(CASES.map((c) => [c.branch, `head-${c.branch}`]));
-  // `lostOnce`: GitHub starts no run for the first commit pushed to that branch.
   const lost = (c, sha) => c.branch === lostOnce && sha === `head-${c.branch}+`;
   const runFor = (sha) => [...byRun].find(([, c]) => heads.get(c.branch) === sha && !lost(c, sha))?.[0];
-  // The push of a merge commit (parents: the judged base, the case head) gets run 100 + the case's run.
-  // Each case's pull request run judged it on a base of its own, BASE-<branch>.
   const PUSH = 100;
   const pushRunFor = (sha) => [...byRun].find(([, c]) => (c.reuseOn || c.fullRunOn) && sha === `BASE-${c.branch}+`)?.[0];
   const verdictOf = (c) => verdicts[c.branch] ?? c.verdict;
@@ -196,8 +186,6 @@ function fakeGitHub({
     if ((m = p.match(/actions\/runs\/(\d+)\/jobs(\?|$)/))) {
       const c = byRun.get(Number(m[1]) % PUSH);
       const v = verdictOf(c);
-      // The reuse job runs on a push only, the comment job on a pull request only; a reused push
-      // skips the tests.
       const onPush = Number(m[1]) > PUSH;
       const reused = onPush && ((c.reuseOn && !ranAgain) || (c.fullRunOn && legacyReused));
       return JSON.stringify({
@@ -228,10 +216,9 @@ test('a green canary pushes one empty commit per case and records success on the
   const fake = fakeGitHub();
   assert.equal(run([], { ...fake, ...quiet }), 0);
   const writes = fake.writes();
-  const empty = writes.filter((w) => w.args[3].endsWith('/git/commits') && w.body.tree === 'tree'); // same tree: an empty commit
+  const empty = writes.filter((w) => w.args[3].endsWith('/git/commits') && w.body.tree === 'tree');
   const live = CASES.filter((c) => !c.needsVariable).map((c) => c.branch);
   assert.deepEqual(empty.map((w) => w.body.parents[0]), live.map((b) => `head-${b}`), 'one on top of each case branch, whatever its base');
-  // Never a force-push to a case branch; only the canary's push branches are moved with force.
   for (const w of writes.filter((w) => w.args[2] === 'PATCH' && !w.args[3].includes('/heads/canary-push/'))) assert.equal(w.body.force, false);
   const status = writes.find((w) => w.args[3] === `repos/${GATE_REPO}/statuses/${GATE_SHA}`);
   assert.equal(status.body.state, 'success');
@@ -269,12 +256,10 @@ test('the legacy caller case: its pull request goes into its own base, and the p
   assert.equal(run([], { ...fake, sleep: () => {}, out: (l) => lines.push(l) }), 0);
   const writes = fake.writes();
   const squash = writes.find((w) => w.args[3].endsWith('/git/commits') && w.body.tree === 'T-canary-legacy/case');
-  // One parent: no pull request leads to it, so not even a public repository's readable runs let it reuse.
   assert.deepEqual(squash.body.parents, ['BASE-canary-legacy/case'], 'the judged tree on the judged base, one parent');
   assert.match(squash.body.message, /^canary: squash of canary-legacy\/case/);
   const pushed = writes.find((w) => w.args[3] === `repos/${CANARY_REPO}/git/refs/heads/canary-push/legacy`);
   assert.equal(pushed.body.sha, 'BASE-canary-legacy/case+');
-  // Its pull request's comments are read although the verdict is pass: there must be none.
   const legacyPr = CASES.findIndex((c) => c.branch === 'canary-legacy/case') + 1;
   assert.ok(fake.calls.some((c) => c.args[1] === `repos/${CANARY_REPO}/issues/${legacyPr}/comments?per_page=100`));
   assert.match(lines.join('\n'), /ok +canary-legacy\/case +expect pass +got pass[^\n]*\n +push of the squash \(canary-push\/legacy\): /);
@@ -288,7 +273,6 @@ test('the legacy caller case is a mismatch when its push reuses, it has a commen
   };
   assert.match(out({ legacyReused: true }), /MISMATCH canary-legacy\/case[\s\S]*canary-push\/legacy: it reused run \d+; a squash that no pull request leads to must run in full/);
   assert.match(out({ legacyComment: true }), /MISMATCH canary-legacy\/case[\s\S]*1 gate comment\(s\) on the pull request, expected none/);
-  // Every case's comment job is judged, not only the legacy one's.
   const failed = out({ commentJob: 'failure' });
   for (const c of CASES.filter((k) => !k.needsVariable)) assert.match(failed, new RegExp(`MISMATCH ${c.branch}[^\\n]*\\n +- "gate / comment" ended failure`));
 });
@@ -305,7 +289,6 @@ test('judge, judgeJobs, judgeFullRun and judgeComment for a caller that grants l
   const l = kase('canary-legacy/case');
   const record = recordFor('canary-legacy/case');
   assert.deepEqual(judge(l, { run: goodRun(), ...jobs('success'), record }, gate), []);
-  // GitHub refuses to start a called workflow whose job asks for more than the caller grants.
   assert.deepEqual(judge(l, { run: { ...goodRun(), conclusion: 'startup_failure' }, job: undefined, tests: undefined, record: undefined }, gate), [
     'GitHub did not start the workflow (startup_failure): does a gate job ask for more permissions than the caller grants?',
     'no "gate / verdict" check',
@@ -318,7 +301,6 @@ test('judge, judgeJobs, judgeFullRun and judgeComment for a caller that grants l
   assert.deepEqual(judgeJobs(listed('success', 'skipped')), []);
   assert.deepEqual(judgeJobs(listed('failure', 'cancelled')), ['"gate / reuse" ended failure', '"gate / comment" ended cancelled']);
   assert.deepEqual(judgeFullRun(l, { run: goodRun(9), ...jobs('success'), record }, gate), []);
-  // A full run runs the tests: a skipped tests job means it did not run in full.
   assert.deepEqual(judgeFullRun(l, { run: goodRun(9), ...jobs('success', 'skipped'), record: { ...record, reused: { runId: 8 } } }, gate), [
     '"gate / tests" ended skipped, expected success',
     'it reused run 8; a squash that no pull request leads to must run in full',

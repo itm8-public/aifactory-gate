@@ -11,7 +11,6 @@ import { readDiff } from '../engine/src/models/diff.mjs';
 const casesDir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'eval');
 const models = JSON.parse(readFileSync(new URL('../policy/models.v1.json', import.meta.url), 'utf8'));
 
-// A fake pair of models: the finder flags every route handler, the verifier confirms everything.
 function fakeModels({ flagClean = false } = {}) {
   return async (req) => {
     if (req.schemaName === 'findings') {

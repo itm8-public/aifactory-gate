@@ -1,14 +1,6 @@
-// A small client for chat completions on a Microsoft Foundry resource (OpenAI v1 surface), signed in
-// with an Entra token. No keys: the endpoint has local authentication disabled.
-
 const TIMEOUT_MS = 120_000;
 
-/**
- * @param {{ endpoint: string, token: string, fetchImpl?: typeof fetch }} options
- * @returns {(request: { deployment: string, system: string, user: string, schema: object, schemaName: string, structured?: boolean }) => Promise<{ data: any, usage: object }>}
- */
 export function createModelClient({ endpoint, token, fetchImpl = fetch }) {
-  // An account endpoint (https://<name>.openai.azure.com) or a Foundry project endpoint (with a path).
   if (!/^https:\/\/[a-z0-9.-]+(\/[\w.-]+)*\/?$/i.test(endpoint ?? '')) throw new Error('model endpoint must be an https URL');
   if (!token) throw new Error('model token is missing');
   const url = `${endpoint.replace(/\/$/, '')}/openai/v1/chat/completions`;
@@ -16,7 +8,6 @@ export function createModelClient({ endpoint, token, fetchImpl = fetch }) {
   return async function complete({ deployment, system, user, schema, schemaName, structured = true, temperature }) {
     const body = {
       model: deployment,
-      // Only when the model configuration sets one: reasoning models accept no value but their default.
       ...(temperature === undefined ? {} : { temperature }),
       messages: [
         { role: 'system', content: system },
@@ -33,14 +24,11 @@ export function createModelClient({ endpoint, token, fetchImpl = fetch }) {
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (!res.ok) {
-      // The service's error code (for example content_filter) says whether the change or the
-      // service caused it; the message itself can quote the change, so it is left out.
       let code = '';
       try {
         const body = await res.json();
         code = String(body?.error?.code ?? body?.error?.innererror?.code ?? '').replace(/[^\w.-]/g, '').slice(0, 40);
       } catch {
-        // no JSON body
       }
       throw new Error(`${deployment}: HTTP ${res.status}${code ? ` (${code})` : ''}`);
     }
@@ -59,7 +47,6 @@ export function createModelClient({ endpoint, token, fetchImpl = fetch }) {
   };
 }
 
-/** Enough JSON Schema to check our own schemas: object, array, string, integer, enum, required. */
 export function validate(value, schema, at = '$') {
   if (schema.enum && !schema.enum.includes(value)) return `${at} not one of ${schema.enum.join(', ')}`;
   switch (schema.type) {

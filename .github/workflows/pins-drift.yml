@@ -1,8 +1,3 @@
-# Weekly: is a newer scanner release (gitleaks, opengrep, osv-scanner) or a newer base image digest at
-# least 14 days old? Dependabot cannot see pins.json (see .github/dependabot.yml), so this does.
-# When something is due, or the check could not run, one open issue says what and is updated each week.
-# Nothing is re-pinned automatically: a person reads the release notes and the diff, re-pins in a pull
-# request and releases through @v0-next and the canary. Needs no secret: upstream releases are public.
 name: Pins drift
 
 on:
@@ -19,7 +14,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      issues: write # the one drift issue; nothing else is written
+      issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,7 +42,6 @@ jobs:
           rc=$?
           echo '```' >> "$report"
           cat "$report"
-          # 0 current, 3 something to re-pin; anything else is a broken check.
           if [ "$rc" -eq 0 ]; then status=0; elif [ "$rc" -eq 3 ]; then status=3; else status=1; fi
           echo "status=$status" >> "$GITHUB_OUTPUT"
       - name: Open or update the drift issue

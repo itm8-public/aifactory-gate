@@ -1,4 +1,3 @@
-// The push to main reuses the verdict a pull request's gate run gave exactly the same change.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -20,7 +19,6 @@ const policyVersion = JSON.parse(readFileSync(new URL('../policy/policy.v1.json'
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const versions = { engine: pkg.version, policy: policyVersion, models: '1', tools: {} };
 
-/** A zip with one deflated file, as GitHub serves an artifact. */
 export function zipOf(name, text) {
   const data = Buffer.from(text);
   const packed = deflateRawSync(data);
@@ -70,7 +68,6 @@ const record = (over = {}) => ({
   ...over,
 });
 
-/** A fake GitHub with one merged pull request (#6, head HEAD1) and its gate run 90. */
 function github({ verdictFile = record(), job = {}, run = {}, pulls, push = {}, current = {}, artifact = {} } = {}) {
   const calls = [];
   const routes = {
@@ -162,8 +159,6 @@ test('find: never another change, other inputs or another gate version', async (
 });
 
 test('find: a verdict file that disagrees with its job is not trusted', async () => {
-  // A test can overwrite verdict.json after the engine wrote it; the job's outcome comes from the
-  // engine's exit code, which it cannot change.
   const tampered = await find(github({ verdictFile: record({ verdict: 'pass' }), job: { conclusion: 'failure' } }));
   assert.match(tampered.reason, /verdict file \(pass\) does not match its verdict job \(failure\)/);
   const blocked = await find(github({ verdictFile: record({ verdict: 'needs-person' }), job: { conclusion: 'failure' } }));
@@ -199,7 +194,6 @@ test('githubApi: the job token goes to the API, never to the artifact storage it
   assert.deepEqual(seen.map((s) => s.auth), ['Bearer tok', 'Bearer tok', undefined]);
 });
 
-/** A git repository with a base commit and a change on top; returns its path. */
 function gitRepo() {
   const dir = mkdtempSync(path.join(tmpdir(), 'gate-repo-'));
   const git = (...args) => execFileSync('git', ['-C', dir, '-c', 'user.email=t@example.com', '-c', 'user.name=t', ...args], { encoding: 'utf8' }).trim();

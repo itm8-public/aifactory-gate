@@ -1,4 +1,3 @@
-# Tests for this repository: the engine's unit tests and an image build (no push).
 name: CI
 
 on:

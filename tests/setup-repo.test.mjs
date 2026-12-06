@@ -77,17 +77,13 @@ test('solo profile drops the required code-owner review; nothing else changes', 
   const solo = plan({ repo: 'o/r', reviewer: { type: 'Team', id: 42 }, profile: 'solo' });
   const prRule = solo[0].body.rules.find((r) => r.type === 'pull_request');
   assert.equal(prRule.parameters.require_code_owner_review, false, 'a solo customer has no second reviewer');
-  // The gate check and the bypass actor are untouched: the gate still gates the serious cases.
   const checks = solo[0].body.rules.find((r) => r.type === 'required_status_checks').parameters.required_status_checks;
   assert.deepEqual(checks, [{ context: REQUIRED_CHECK, integration_id: 15368 }]);
   assert.deepEqual(solo[0].body.bypass_actors, [{ actor_id: 42, actor_type: 'Team', bypass_mode: 'pull_request' }]);
-  // The default (no profile) still requires a code-owner review.
   const base = plan({ repo: 'o/r', reviewer: { type: 'Team', id: 42 } });
   assert.equal(base[0].body.rules.find((r) => r.type === 'pull_request').parameters.require_code_owner_review, true);
 });
 
-// AI review: setup-repo is the only writer of the caller's AI review values, so it must refuse a
-// half-wired setup (ai-review: true with an empty or malformed value) before anything is changed.
 const ENDPOINT = 'https://itm8-review.openai.azure.com';
 const CLIENT = '11111111-2222-3333-4444-555555555555';
 const TENANT = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
@@ -102,7 +98,6 @@ test('--ai-review parses the three values; the scope defaults to the account sco
   const withTeam = parseArgs([...aiArgs(), '--team', 't', '--apply']);
   assert.equal(withTeam.team, 't');
   assert.equal(withTeam.apply, true);
-  // Copy-paste noise is cleaned: spaces, a trailing slash, upper-case GUIDs.
   const messy = parseArgs(aiArgs({ '--review-endpoint': ` ${ENDPOINT}/ `, '--azure-client-id': CLIENT.toUpperCase() }));
   assert.deepEqual(messy.aiReview, values);
 });
@@ -120,9 +115,7 @@ test('--ai-review refuses empty values, listing every problem in plain words', (
       (err) => problem.test(err.message) && /outputs of the AI review add-on deployed in your own Azure/.test(err.message) && /Nothing was changed/.test(err.message),
     );
   }
-  // A flag with no value does not swallow the next flag.
   assert.throws(() => parseArgs(['--repo', 'o/r', '--ai-review', '--review-endpoint', '--azure-client-id', CLIENT, '--azure-tenant-id', TENANT]), /--review-endpoint is empty/);
-  // Everything wrong at once is reported at once.
   assert.throws(
     () => checkAiReview({}),
     (err) => ['--review-endpoint is empty', '--azure-client-id is empty', '--azure-tenant-id is empty'].every((p) => err.message.includes(p)),
@@ -223,7 +216,6 @@ test('setAiReview keeps CRLF line ends and adds keys a trimmed caller lacks', ()
   assert.equal(lines[16], '    uses: itm8-public/aifactory-gate/.github/workflows/gate.yml@v0');
 });
 
-/** The template without the two optional permission lines: a caller written before gate 0.5.0. */
 const withoutOptional = (text) => text.replace(/^ *(actions|pull-requests):.*\r?\n/gm, '');
 
 test('setAiReview grants the optional permissions a caller lacks, exactly as the template has them', () => {
@@ -311,7 +303,6 @@ test('aiReviewCalls: a branch, the file on it, and a pull request', () => {
   assert.deepEqual([again[0].method, again[0].path, again[0].body], ['PATCH', `repos/o/r/git/refs/heads/${AI_REVIEW_BRANCH}`, { sha: 'b2', force: true }]);
 });
 
-/** A stand-in for the GitHub CLI: answers reads from `reads`, records writes. */
 function fakeGh(reads, failWrite) {
   const writes = [];
   const gh = (args, input) => {
@@ -350,7 +341,6 @@ test('run --ai-review: the dry run only reads; --apply writes branch, file and p
     ['POST repos/o/r/git/refs', `PUT repos/o/r/contents/${CALLER_PATH}`, 'POST repos/o/r/pulls'],
   );
   assert.match(Buffer.from(live.writes[1].body.content, 'base64').toString('utf8'), /ai-review: true/);
-  // The pull request says where the review runs: the add-on in the customer's own Azure, never itm8.
   const prBody = live.writes[2].body.body;
   assert.match(prBody, /optional AI review[\s\S]*AI review add-on deployed in your own Azure/);
   assert.doesNotMatch(prBody, /itm8's tenant|Management App|consent/);
@@ -370,7 +360,6 @@ test('run --ai-review: nothing to do when the values are already there; a clear 
   assert.equal(already.writes.length, 0);
   assert.match(log.lines.join('\n'), /already on[\s\S]*Nothing to change/);
 
-  // The review is on, but the caller predates the optional permissions: the pull request adds them.
   const older = fakeGh(callerReads(withoutOptional(setAiReview(template, values))));
   run([...aiArgs(), '--apply'], { gh: older.gh, ...capture() });
   assert.equal(Buffer.from(older.writes[1].body.content, 'base64').toString('utf8'), setAiReview(template, values));
@@ -412,7 +401,6 @@ test('--print-oidc only reads, and prints the immutable prefix when the reposito
   assert.equal(writes.length, 0);
 });
 
-// Any AI tool, the same rules: AGENTS.md plus thin adapters, in one pull request, never overwriting.
 const toolTemplate = (name) => readFileSync(path.join(root, 'templates/ai-tools', name), 'utf8');
 const AGENTS = toolTemplate('AGENTS.template.md');
 const SETTINGS = JSON.parse(toolTemplate('claude-settings.template.json'));
@@ -451,7 +439,6 @@ test('AGENTS.md carries the change flow and the rules, in order, in plain words'
 });
 
 test('no template says how the AI review works or speaks to a reviewer', () => {
-  // A change that describes the review, or addresses a reviewer, is itself flagged by the gate's steering check.
   for (const name of ['AGENTS.template.md', 'CLAUDE.template.md', 'copilot-instructions.template.md', 'claude-settings.template.json']) {
     assert.doesNotMatch(toolTemplate(name), /review|steer|verdict decides|ignore (all|previous)|approve (this|it)/i, name);
   }
@@ -545,7 +532,6 @@ test('toolFilesPlan: an existing .claude/settings.json is merged with its sha, k
   assert.equal(merged.enabledPlugins['aifactory-code@itm8-aifactory-code'], true);
   assert.match(settings.what, /merged into the existing file/);
   assert.deepEqual(kept, []);
-  // CRLF files stay CRLF, and a BOM does not stop the merge.
   const crlf = toolFilesPlan({ tools: ['claude'], existing: found({ [CLAUDE_SETTINGS_PATH]: `﻿${mine.replace(/\n/g, '\r\n')}` }) });
   const c = crlf.files.find((f) => f.path === CLAUDE_SETTINGS_PATH).content;
   assert.ok(c.includes('\r\n') && !/[^\r]\n/.test(c));

@@ -1,25 +1,9 @@
-// The judge: facts in, verdict out. Deterministic, no model. The rules live in policy/policy.v1.json.
-// A verdict can only get stricter as facts are added: fail beats needs-person beats pass.
 import { SEVERITIES } from './facts.mjs';
 
 export const ZONES = ['green', 'yellow', 'red'];
 const STRENGTH = { none: 0, pass: 0, 'needs-person': 1, fail: 2 };
 const MAX_WHERE = 5;
 
-/**
- * @param {object} input
- * @param {object} input.policy      parsed policy file
- * @param {string} input.zone        green | yellow | red
- * @param {string[]|null} input.files changed paths, null when they could not be read
- * @param {Record<string,string>} input.checks check name to outcome (success, failure, skipped, cancelled, not-configured)
- * @param {Record<string,{ran:boolean, error?:string}>} input.tools scanner name to whether it produced a result
- * @param {object[]} input.findings  findings from facts.mjs and, when it ran, the AI review
- * @param {{requested: boolean, error?: string, missing?: string[]}} [input.aiReview] `missing`: caller
- *        inputs left empty, so the review was not tried
- * @returns {{verdict: string, reasons: {action: string, text: string, id: string, where?: string[]}[]}}
- *          `id` names the kind of reason (report.mjs says who acts on it); `where` the files or
- *          file:line places it is about, when there are any.
- */
 export function decide({ policy, zone, files, checks, tools, findings, aiReview = { requested: false } }) {
   if (!ZONES.includes(zone)) throw new Error(`unknown zone "${zone}"`);
   const reasons = [];
@@ -45,12 +29,8 @@ export function decide({ policy, zone, files, checks, tools, findings, aiReview 
   const serious = facts.filter((f) => f.tool !== 'gitleaks' && SEVERITIES.indexOf(f.severity) >= floor);
   if (serious.length) add('fail', 'scanner-findings', `${serious.length} finding(s) at ${policy.failAtSeverity[zone]} severity or above`, places(serious));
 
-  // The AI review can only make the verdict stricter. Its findings were checked against the code and
-  // by a second model; an unconfirmed one is listed as low and cannot block.
   if (aiReview.requested) {
     const ai = policy.aiReview;
-    // Values missing is a setup gap, not a review failure: say which, and where they come from. The
-    // action is the same as for a review that did not complete.
     if (aiReview.missing?.length) add(ai.notCompleted, 'ai-values-missing', aiValuesMissing(aiReview.missing));
     else if (aiReview.error) add(ai.notCompleted, 'ai-not-completed', `The AI review did not complete (${aiReview.error})`);
     const fromAi = findings.filter((f) => f.tool === 'ai-review');
@@ -76,20 +56,17 @@ export function decide({ policy, zone, files, checks, tools, findings, aiReview 
   return { verdict, reasons };
 }
 
-/** Up to five distinct file:line places of findings, in order. */
 function places(findings) {
   const seen = [...new Set(findings.filter((f) => f.file).map((f) => (f.line ? `${f.file}:${f.line}` : f.file)))];
   return seen.slice(0, MAX_WHERE);
 }
 
-/** "README.md line 217", "README.md line 217 and 1 more". */
 function placesText(findings) {
   const [first] = findings;
   const rest = findings.length - 1;
   return `${first.file}${first.line ? ` line ${first.line}` : ''}${rest ? ` and ${rest} more` : ''}`;
 }
 
-/** The reason when the caller turned the AI review on without its values. */
 export function aiValuesMissing(missing) {
   const one = missing.length === 1;
   return (
@@ -98,7 +75,6 @@ export function aiValuesMissing(missing) {
   );
 }
 
-/** Counts of findings per severity, for the summary and the verdict record. */
 export function countBySeverity(findings) {
   return Object.fromEntries(SEVERITIES.map((s) => [s, findings.filter((f) => f.severity === s).length]));
 }

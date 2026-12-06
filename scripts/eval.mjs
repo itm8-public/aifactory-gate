@@ -1,14 +1,3 @@
-// Evaluation runner: measures the AI review on known cases before a model, prompt or policy change
-// is released. The cases themselves are kept private (so nobody can tune code to pass them); this
-// repository holds the runner and two sample cases for its tests.
-//
-//   AIFACTORY_MODEL_ENDPOINT=... AIFACTORY_MODEL_TOKEN=... node scripts/eval.mjs CASES_DIR [--max-missed N] [--max-false N]
-//
-// A case is a folder with:
-//   case.json     { "zone": "green", "expect": [{ "file": "src/a.ts", "rule": "injection", "line": 12 }] }
-//                 (an empty "expect" is a clean case: every finding is a false flag)
-//   change.patch  the change, as `git diff` prints it
-//   files/        the changed files as they are after the change
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,15 +16,10 @@ export function matches(finding, expected) {
   return true;
 }
 
-/**
- * Whether a finding can change the verdict, as the policy sees it: anything above low, and a
- * reviewer-steering finding at any severity (the policy asks a person for every one).
- */
 export function blocks(finding) {
   return finding.severity !== 'low' || finding.rule === 'reviewer-steering';
 }
 
-/** Scores one case: which expectations were found, and which findings matched nothing. */
 export function score(findings, expect) {
   const blocking = findings.filter(blocks);
   const found = expect.filter((e) => blocking.some((f) => matches(f, e)));
@@ -66,7 +50,6 @@ export async function runEval({ casesDir, models, complete }) {
   return { results, totals };
 }
 
-/** Where each miss and false flag points (file, rule, line, never code), so a result can be checked. */
 function details(results) {
   const at = (f) => `${f.file}:${f.line ?? '?'} ${f.rule ?? ''}`.trim();
   const lines = results.flatMap((r) => [

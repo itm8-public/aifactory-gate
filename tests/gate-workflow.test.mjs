@@ -1,6 +1,3 @@
-// gate.yml's shape, read as text (this repository has no YAML dependency): which job runs repository
-// code, what it may do, and what reaches the engine from it. The Test outcome step's script is run
-// under bash for every way the tests job can end.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -10,7 +7,6 @@ import { test } from 'node:test';
 
 const gate = readFileSync(new URL('../.github/workflows/gate.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
-/** The jobs of gate.yml, name to the lines of its block, full-line comments left out. */
 function jobsOf(text) {
   const lines = text.split('\n');
   const jobs = {};
@@ -25,14 +21,12 @@ function jobsOf(text) {
   return Object.fromEntries(Object.entries(jobs).map(([k, v]) => [k, v.join('\n')]));
 }
 
-/** The steps of a job, as the text of each `- ` item. */
 function stepsOf(job) {
   return job.split(/\n(?= {6}- )/).filter((s) => s.startsWith('      - '));
 }
 
 const stepNamed = (job, name) => stepsOf(job).find((s) => s.split('\n')[0].trim() === `- name: ${name}`);
 
-/** The `permissions:` block of a job as { scope: access }. */
 function permissionsOf(job) {
   const lines = job.split('\n');
   const at = lines.indexOf('    permissions:');
@@ -46,7 +40,6 @@ function permissionsOf(job) {
   return out;
 }
 
-/** The script of a step's `run: |` block, dedented. */
 function scriptOf(step) {
   const lines = step.split('\n');
   const at = lines.findIndex((l) => /^ {8}run: \|$/.test(l));
@@ -67,7 +60,6 @@ test('the gate has four jobs, and only "verdict" can be the required check', () 
     const name = job.match(/^ {4}name: (.+)$/m)?.[1];
     assert.equal(name, id, `job ${id} is named ${id}`);
   }
-  // The engine's reuse takes the run's verdict job by name: no other job may look like it.
   assert.equal(Object.keys(jobs).filter((id) => id === 'verdict' || id.endsWith(' / verdict')).length, 1);
 });
 
@@ -95,7 +87,6 @@ test('only the tests job runs repository code, with contents: read and nothing e
 test('the verdict job waits for the tests, cannot be skipped, and reads them only through Test outcome', () => {
   const v = jobs.verdict;
   assert.match(v, /^ {4}needs: \[reuse, tests\]$/m);
-  // A required check whose job is skipped counts as passed: this job must run even in a cancelled run.
   assert.match(v, /^ {4}if: \$\{\{ always\(\) \}\}$/m);
   assert.deepEqual(permissionsOf(v), { contents: 'read', 'id-token': 'write' });
   assert.doesNotMatch(v, /actions\/cache|download-artifact|cache:/, 'nothing another job of the run wrote is read');
@@ -118,7 +109,6 @@ test('the reuse job checks the candidate itself, so a reused push skips the test
   assert.match(scriptOf(check), /0\|1\) echo "reused=true"/);
 });
 
-// The Test outcome step's own script, run under bash with the values GitHub would give it.
 function bash() {
   const r = spawnSync('bash', ['-c', 'printf %s "$PROBE"'], { encoding: 'utf8', env: { ...process.env, PROBE: 'ok' } });
   return r.stdout === 'ok';
@@ -138,17 +128,16 @@ test('Test outcome: one of five words, whatever the tests job wrote', { skip: !b
       return { word: readFileSync(file, 'utf8'), stdout: r.stdout };
     };
     const cases = [
-      // [test-command set, needs.tests.result, needs.tests.outputs.outcome, what the engine gets]
       ['false', 'skipped', '', 'not-configured'],
       ['false', '', '', 'not-configured'],
       ['true', 'success', 'success', 'success'],
       ['true', 'failure', 'failure', 'failure'],
-      ['true', 'success', 'failure', 'failure'], // failing is never a way round the gate
-      ['true', 'failure', 'success', 'skipped'], // a pass from a job that failed is not believed
-      ['true', 'failure', 'skipped', 'skipped'], // checkout or setup-node failed: the tests did not run
+      ['true', 'success', 'failure', 'failure'],
+      ['true', 'failure', 'success', 'skipped'],
+      ['true', 'failure', 'skipped', 'skipped'],
       ['true', 'cancelled', '', 'cancelled'],
-      ['true', 'failure', 'cancelled', 'cancelled'], // the tests hit the job's timeout
-      ['true', 'skipped', '', 'skipped'], // a push whose reuse fell through in the verdict job
+      ['true', 'failure', 'cancelled', 'cancelled'],
+      ['true', 'skipped', '', 'skipped'],
       ['true', 'success', '', 'skipped'],
       ['true', 'success', 'pass', 'skipped'],
       ['true', 'success', 'success\nfailure', 'skipped'],
@@ -157,7 +146,6 @@ test('Test outcome: one of five words, whatever the tests job wrote', { skip: !b
     for (const [configured, job, outcome, want] of cases) {
       assert.equal(run(configured, job, outcome).word, `outcome=${want}\n`, JSON.stringify([configured, job, outcome]));
     }
-    // What the tests job wrote is never printed: it could be a workflow command.
     const { stdout } = run('true', 'success', '::error::forged');
     assert.doesNotMatch(stdout, /forged/);
   } finally {
