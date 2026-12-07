@@ -56,7 +56,7 @@ on:
         default: ''
 
 env:
-  GATE_IMAGE: ghcr.io/itm8-public/aifactory-review:0.1.0
+  GATE_IMAGE: ghcr.io/itm8-public/aifactory-review@sha256:0eaba8e52ca3b9c8e8aea7ef65199bd0ab71b80e7a4f763ade157bf337191b02
 
 jobs:
   reuse:
