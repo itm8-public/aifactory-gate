@@ -8,9 +8,9 @@
     "sha256": "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
   },
   "opengrep": {
-    "version": "1.33.1",
-    "asset": "opengrep_manylinux_x86",
-    "sha256": "46e8133cc490f9f50518061590ce2f6be5a08afaeda034471c0ceda4b3899808"
+    "version": "2.1.0",
+    "asset": "opengrep_linux_x86",
+    "sha256": "d6a68a84c01a3d8ee933f60847decf1b4d0fd7791a26833b32b95922baf28974"
   },
   "osvScanner": {
     "version": "2.7.1",
